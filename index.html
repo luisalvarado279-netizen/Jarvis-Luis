@@ -569,33 +569,90 @@ function speak(text) {
     speechSynthesis.speak(u);
   } catch (e) {}
 }
-/* Voz de nube (Charon, es-MX) desde el servidor. Devuelve true si sonó. */
-async function speakViaServer(text) {
-  if (!speakOn || !text) return false;
-  try { if (serverAudio) { serverAudio.pause(); serverAudio = null; } } catch (e) {}
+/* Voz de nube (Charon, es-MX) desde el servidor. Devuelve true si sonó.
+   Por trozos: pedir la voz de TODA la respuesta de una vez es lo que
+   la hace tardar tanto (Gemini TTS genera el audio completo y la página
+   espera a descargarlo entero antes de sonar). Por eso aquí se lee por
+   frases: se pide solo la primera frase, suena en cuanto llega, y
+   mientras suena ya se va pidiendo la siguiente. Así la voz arranca
+   en 1-2 segundos aunque la respuesta sea larga. */
+let speakToken = 0;
+function cleanForSpeech(text) {
+  // La voz no debe leer las fuentes ni las URLs: alargan el audio y
+  // suenan mal. Se quita todo desde "Fuentes:" y cualquier enlace.
+  return (text || "")
+    .replace(/\n*Fuentes?:[\s\S]*$/i, "")
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/\[[0-9]+\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+function splitSpeechChunks(text) {
+  const clean = cleanForSpeech(text);
+  if (!clean) return [];
+  const parts = clean.match(/[^.!?]+[.!?]+["”)]?\s*|[^.!?]+$/g) || [clean];
+  const chunks = [];
+  let cur = "";
+  for (const p of parts) {
+    const s = p.trim();
+    if (!s) continue;
+    if ((cur + " " + s).trim().length > 220 && cur) { chunks.push(cur.trim()); cur = s; }
+    else cur = (cur + " " + s).trim();
+  }
+  if (cur) chunks.push(cur.trim());
+  return chunks;
+}
+async function fetchServerAudio(text, ctrl) {
+  const r = await fetch(SERVER_URL + "/api/tts", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: text.slice(0, 500) }), signal: ctrl.signal,
+  });
+  if (!r.ok) return null;
+  const blob = await r.blob();
+  if (!blob || blob.size === 0) return null;
+  return URL.createObjectURL(blob);
+}
+function playAudioUrl(url) {
+  return new Promise((resolve) => {
+    try { if (serverAudio) { serverAudio.pause(); serverAudio = null; } } catch (e) {}
+    serverAudio = new Audio(url);
+    serverAudio.playbackRate = ttsRate;
+    serverAudio.onended = () => resolve(true);
+    serverAudio.onerror = () => resolve(false);
+    serverAudio.play().catch(() => resolve(false));
+  });
+}
+/* Lee una respuesta en voz alta: nube primero (por frases, para que
+   arranque rápido), voz del aparato si la nube falla. */
+async function speakReply(text) {
+  if (!speakOn || !text) return;
+  const token = ++speakToken;
+  const chunks = splitSpeechChunks(text);
+  if (!chunks.length) return;
   try { speechSynthesis.cancel(); } catch (e) {}
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), SERVER_TIMEOUT_MS);
   try {
-    const r = await fetch(SERVER_URL + "/api/tts", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: text.slice(0, 2000) }), signal: ctrl.signal,
-    });
-    if (!r.ok) return false;
-    const blob = await r.blob();
-    if (!blob || blob.size === 0) return false;
-    const url = URL.createObjectURL(blob);
-    serverAudio = new Audio(url);
-    serverAudio.playbackRate = ttsRate;
-    await serverAudio.play();
-    return true;
-  } catch (e) { return false; } finally { clearTimeout(timer); }
-}
-/* Lee una respuesta en voz alta: nube primero, voz del aparato si falla. */
-async function speakReply(text) {
-  if (!speakOn || !text) return;
-  const ok = await speakViaServer(text);
-  if (!ok) speak(text);
+    // Primera frase: pedirla y sonarla en cuanto llegue.
+    let nextUrlPromise = fetchServerAudio(chunks[0], ctrl).catch(() => null);
+    for (let i = 0; i < chunks.length; i++) {
+      if (token !== speakToken) return; // llegó otra respuesta, cancelar
+      const url = await nextUrlPromise;
+      if (!url) { // la nube falló: leer el resto con la voz del aparato
+        speak(chunks.slice(i).join(" "));
+        return;
+      }
+      // Mientras suena esta frase, ir pidiendo la siguiente.
+      if (i + 1 < chunks.length) {
+        nextUrlPromise = fetchServerAudio(chunks[i + 1], ctrl).catch(() => null);
+      }
+      await playAudioUrl(url);
+      URL.revokeObjectURL(url);
+      if (token !== speakToken) return;
+    }
+  } catch (e) {
+    if (token === speakToken) speak(cleanForSpeech(text));
+  } finally { clearTimeout(timer); }
 }
 /* ---------- chat con el servidor, con respaldo local ---------- */
 async function serverChat(text) {
