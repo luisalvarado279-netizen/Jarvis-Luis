@@ -65,6 +65,13 @@
   .msg.user .bubble { background: #123B5C; border: 1px solid #33CFFF; }
   .bubble .srcs { font-size: 11px; margin-top: 6px; color: #9FC3D8; }
   .bubble .srcs a { color: #7FE7FF; }
+  .thinking .bubble { opacity: .85; }
+  .thinking .dots { animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  /* Suggestion chips: tap instead of typing everything exact */
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
+  .chip { background: #0A1A2E; color: #7FE7FF; border: 1px solid #1E5A75;
+    border-radius: 16px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
   /* Voice card */
   .voice-card { background: #0B2237; border: 1px solid #1E5A75; border-radius: 10px;
     padding: 10px; margin: 10px 0; }
@@ -176,6 +183,11 @@
     <div class="pane active" id="pane-chat">
       <div id="chatLog"></div>
       <p class="hint">Pruebe: «Recuérdame comprar leche mañana a las 9», «Anota que el cumpleaños es el 5 de mayo», «Mis pendientes», «¿Qué hora es?»</p>
+      <div class="chips" id="chips">
+        <button class="chip" type="button" data-q="¿Qué clima hace hoy?">¿Qué clima hace hoy?</button>
+        <button class="chip" type="button" data-q="Mis pendientes">Mis pendientes</button>
+        <button class="chip" type="button" data-q="Recuérdame comprar leche mañana a las 9">Recuérdame comprar leche mañana a las 9</button>
+      </div>
       <div class="voice-card">
         <h2>Voz mexicana formal</h2>
         <div class="voice-row">
@@ -315,27 +327,35 @@ function fmtTime(ms) {
   return new Intl.DateTimeFormat("es-MX", { timeZone: MX_TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ms));
 }
 function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+/* Entrada tolerante: Luis no tiene que escribirlo todo exacto. Se normaliza
+   (minúsculas, sin acentos, sin signos) antes de comparar comandos, y se
+   aceptan sinónimos: recuerdame/recordar, anota/anotar/nota/apunta,
+   pendientes/notas/recordatorios, hora/fecha, quién habla/quién eres. */
+function norm(s) {
+  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
 
 /* ---------- recordatorios: parseo de fecha/hora en español ---------- */
 function parseReminderDue(raw) {
-  const low = raw.toLowerCase();
+  const low = norm(raw);
   let hour = -1, minute = 0;
-  const m = low.match(/a las\s+(\d{1,2})(?::(\d{2}))?\s*(de la (mañana|tarde|noche)|am|pm)?/);
+  const m = low.match(/a las\s+(\d{1,2})(?::(\d{2}))?\s*(de la (manana|tarde|noche)|am|pm)?/);
   if (m) {
     hour = parseInt(m[1], 10);
     if (m[2] != null) minute = parseInt(m[2], 10);
     const mod = m[3] || "";
     if ((mod.indexOf("noche") >= 0 || mod.indexOf("pm") >= 0) && hour < 12) hour += 12;
     if (mod.indexOf("tarde") >= 0 && hour < 12) hour += 12;
-    if (mod.indexOf("mañana") >= 0 && hour === 12) hour = 0;
+    if (mod.indexOf("manana") >= 0 && hour === 12) hour = 0;
   }
   const c = new Date(); c.setSeconds(0, 0);
   let dateFound = false;
-  if (low.indexOf("pasado mañana") >= 0) { c.setDate(c.getDate() + 2); dateFound = true; }
-  else if (low.indexOf("mañana") >= 0) { c.setDate(c.getDate() + 1); dateFound = true; }
+  if (low.indexOf("pasado manana") >= 0) { c.setDate(c.getDate() + 2); dateFound = true; }
+  else if (low.indexOf("manana") >= 0) { c.setDate(c.getDate() + 1); dateFound = true; }
   else if (low.indexOf("hoy") >= 0) { dateFound = true; }
   else {
-    const days = ["domingo", "lunes", "martes", "miércoles", "miercoles", "jueves", "viernes", "sábado", "sabado"];
+    const days = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"];
     for (let i = 0; i < days.length; i++) {
       if (low.indexOf(days[i]) >= 0) {
         let add = (i - c.getDay() + 7) % 7;
@@ -352,11 +372,11 @@ function parseReminderDue(raw) {
   return c.getTime();
 }
 function cleanReminderText(body) {
-  let s = body;
-  s = s.replace(/\bmañana\b/gi, "").replace(/\bhoy\b/gi, "").replace(/\bpasado mañana\b/gi, "");
-  s = s.replace(/\ba las\s+\d{1,2}(:\d{2})?\s*(de la (mañana|tarde|noche)|am|pm)?/gi, "");
-  s = s.replace(/\b(lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo)\b/gi, "");
-  s = s.replace(/\bpor favor\b/gi, "").replace(/\s+/g, " ").trim();
+  let s = norm(body);
+  s = s.replace(/\bpasado manana\b/g, "").replace(/\bmanana\b/g, "").replace(/\bhoy\b/g, "");
+  s = s.replace(/\ba las\s+\d{1,2}(:\d{2})?\s*(de la (manana|tarde|noche)|am|pm)?/g, "");
+  s = s.replace(/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/g, "");
+  s = s.replace(/\bpor favor\b/g, "").replace(/\s+/g, " ").trim();
   if (s.length > 0) s = s.charAt(0).toUpperCase() + s.slice(1);
   return s;
 }
@@ -374,24 +394,24 @@ function listByKind(kind, label) {
 }
 function respond(raw) {
   const text = raw.trim();
-  const low = text.toLowerCase();
+  const low = norm(text); // sin acentos ni mayúsculas: "que hora", "recuerdame", etc.
   if (low.indexOf("gmvykon") >= 0 || low.indexOf("sany") >= 0 || low.indexOf("almac") >= 0 || low.indexOf("refacci") >= 0 || low.indexOf("trabajo") >= 0) {
     return "Disculpe, " + addressAs() + ", este Jarvis es solo para su vida personal y cotidiana. No le ayudo con temas de trabajo.";
   }
-  if (low.indexOf("qué hora") >= 0 || low.indexOf("que hora") >= 0 || low === "hora") {
+  if (low.indexOf("que hora") >= 0 || low.indexOf("hora es") >= 0 || low === "hora" || low.indexOf("que horas son") >= 0) {
     return "Son las " + fmtTime(Date.now()) + ", " + addressAs() + ".";
   }
-  if (low.indexOf("qué día") >= 0 || low.indexOf("que dia") >= 0 || low.indexOf("qué fecha") >= 0 || low.indexOf("que fecha") >= 0) {
+  if (low.indexOf("que dia") >= 0 || low.indexOf("que fecha") >= 0 || low === "fecha" || low === "dia") {
     return "Hoy es " + new Intl.DateTimeFormat("es-MX", { timeZone: MX_TZ, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()) + ", " + addressAs() + ".";
   }
   if (low.indexOf("clima") >= 0 || (low.indexOf("tiempo") >= 0 && low.indexOf("hace") >= 0)) {
     return "En esta versión web sin servidor no puedo consultar el clima, " + addressAs() + ". No quiero inventar un pronóstico. Si tiene internet, puede consultarlo en su navegador.";
   }
-  if (low.indexOf("mis pendientes") >= 0 || (low.indexOf("pendientes") >= 0 && low.indexOf("agrega") < 0)) return listPending();
-  if (low.indexOf("mis recordatorios") >= 0) return listByKind("reminder", "recordatorios");
-  if (low.indexOf("mis notas") >= 0) return listByKind("note", "notas");
-  if (/^(recuérdame|recuerdame|recuerda que|recuerda)\b/.test(low)) {
-    const body = text.replace(/^recu[ée]rdame( que)?/i, "").replace(/^recuerda( que)?/i, "").trim();
+  if (low.indexOf("pendiente") >= 0 && low.indexOf("agrega") < 0 && low.indexOf("nueva tarea") < 0) return listPending();
+  if (low.indexOf("recordatorio") >= 0) return listByKind("reminder", "recordatorios");
+  if (low.indexOf("nota") >= 0 && low.indexOf("anota") < 0) return listByKind("note", "notas");
+  if (/^(recuerdame|recordar|recuerda)\b/.test(low)) {
+    const body = text.replace(/^recu[ée]rdame( que)?/i, "").replace(/^recordar( que)?/i, "").replace(/^recuerda( que)?/i, "").trim();
     const due = parseReminderDue(text);
     let clean = cleanReminderText(body);
     if (clean.length === 0) clean = body;
@@ -400,27 +420,27 @@ function respond(raw) {
     if (due > 0) return "Anotado, " + addressAs() + ": " + clean + ", para el " + fmtDateTime(due) + ". Lo verá en Recordatorios.";
     return "Anotado, " + addressAs() + ": " + clean + ". Quedó como pendiente sin hora; puede ponerle fecha en Recordatorios.";
   }
-  if (/^(anota|apunta)\b/.test(low)) {
-    const body = text.replace(/^(anota|apunta)( que)?/i, "").trim();
+  if (/^(anota|anotar|nota|apunta|apuntar)\b/.test(low)) {
+    const body = text.replace(/^(anota|anotar|nota|apunta|apuntar)( que)?/i, "").trim();
     addItem("note", body, 0); refreshItems();
     return "Anotado, " + addressAs() + ": " + body + ".";
   }
-  if (/^(nueva tarea|agrega pendiente|agregar pendiente)\b/.test(low)) {
-    const body = text.replace(/^(nueva tarea|agrega pendiente|agregar pendiente)[: ]*/i, "").trim();
+  if (/^(nueva tarea|nuevo pendiente|agrega pendiente|agregar pendiente|agrega una tarea)\b/.test(low)) {
+    const body = text.replace(/^(nueva tarea|nuevo pendiente|agrega pendiente|agregar pendiente|agrega una tarea)[: ]*/i, "").trim();
     addItem("task", body, 0); refreshItems();
     return "Pendiente agregado, " + addressAs() + ": " + body + ".";
   }
-  if (low.indexOf("quién habla") >= 0 || low.indexOf("quien habla") >= 0 || low.indexOf("cambiar de perfil") >= 0) {
+  if (low.indexOf("quien habla") >= 0 || low.indexOf("cambiar de perfil") >= 0) {
     return "Ahora está hablando con el perfil de " + currentProfile.name + ", " + addressAs() + ". Para cambiar, toque Cambiar junto a «¿Quién habla?». Jarvis no identifica voces: el perfil se elige a mano.";
   }
-  if (low.indexOf("ayuda") >= 0 || low.indexOf("qué puedes") >= 0 || low.indexOf("que puedes") >= 0) {
+  if (low.indexOf("ayuda") >= 0 || low.indexOf("que puedes") >= 0) {
     return "Puedo ayudarle en su día a día, " + addressAs() + ": recuérdeme algo («Recuérdame comprar leche mañana a las 9»), anote una nota («Anota que el cumpleaños es el 5 de mayo»), pregúnteme la hora o el día, o pídame «Mis pendientes».";
   }
-  if (low.indexOf("hola") >= 0 || low.indexOf("buenos días") >= 0 || low.indexOf("buenas tardes") >= 0 || low.indexOf("buenas noches") >= 0) {
+  if (low.indexOf("hola") >= 0 || low.indexOf("buenos dias") >= 0 || low.indexOf("buenas tardes") >= 0 || low.indexOf("buenas noches") >= 0) {
     return greeting() + ", " + addressAs() + ". ¿En qué puedo servirle hoy?";
   }
   if (low.indexOf("gracias") >= 0) return "A sus órdenes, " + addressAs() + ".";
-  if (low.indexOf("quién eres") >= 0 || low.indexOf("quien eres") >= 0) {
+  if (low.indexOf("quien eres") >= 0) {
     return "Soy Jarvis, su asistente personal, " + addressAs() + ". Solo para su vida cotidiana, en este navegador, sin nube.";
   }
   return "Entendido, " + addressAs() + ". En esta versión sin conexión le ayudo con recordatorios, notas y pendientes, y con la hora y la fecha. Pruebe: «Recuérdame comprar leche mañana a las 9» o «Mis pendientes».";
@@ -599,14 +619,25 @@ async function serverChat(text) {
    demás (preguntas, actualidad, clima, noticias, conversación) va primero
    al servidor de IA y, si no está disponible, cae al local. */
 function isLocalCommand(text) {
-  const low = text.toLowerCase();
-  return /^(recuérdame|recuerdame|recuerda que|recuerda|anota|apunta|nueva tarea|agrega pendiente|agregar pendiente)\b/.test(low)
-    || low.indexOf("mis pendientes") >= 0 || low.indexOf("mis recordatorios") >= 0 || low.indexOf("mis notas") >= 0
-    || low.indexOf("qué hora") >= 0 || low.indexOf("que hora") >= 0
-    || low.indexOf("qué día") >= 0 || low.indexOf("que dia") >= 0 || low.indexOf("qué fecha") >= 0 || low.indexOf("que fecha") >= 0
-    || low.indexOf("quién habla") >= 0 || low.indexOf("quien habla") >= 0 || low.indexOf("cambiar de perfil") >= 0
+  const low = norm(text);
+  return /^(recuerdame|recordar|recuerda|anota|anotar|nota|apunta|apuntar|nueva tarea|nuevo pendiente|agrega pendiente|agregar pendiente|agrega una tarea)\b/.test(low)
+    || low.indexOf("pendiente") >= 0 || low.indexOf("recordatorio") >= 0 || low.indexOf("nota") >= 0
+    || low.indexOf("que hora") >= 0 || low.indexOf("hora es") >= 0 || low === "hora"
+    || low.indexOf("que dia") >= 0 || low.indexOf("que fecha") >= 0 || low === "fecha" || low === "dia"
+    || low.indexOf("quien habla") >= 0 || low.indexOf("quien eres") >= 0 || low.indexOf("cambiar de perfil") >= 0
     || low.indexOf("gmvykon") >= 0 || low.indexOf("sany") >= 0 || low.indexOf("almac") >= 0 || low.indexOf("refacci") >= 0 || low.indexOf("trabajo") >= 0;
 }
+/* "Jarvis está pensando..." inmediato, para que no parezca que no responde. */
+function showThinking() {
+  removeThinking();
+  const log = $("chatLog");
+  const d = document.createElement("div");
+  d.className = "msg jarvis thinking"; d.id = "thinkingMsg";
+  d.innerHTML = '<div class="bubble">Jarvis está pensando<span class="dots">…</span></div>';
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+function removeThinking() { const e = $("thinkingMsg"); if (e) e.remove(); }
 async function handleUserText(text) {
   addChatLine("user", text);
   if (isLocalCommand(text)) {
@@ -615,11 +646,16 @@ async function handleUserText(text) {
     speak(reply);
     return;
   }
+  showThinking();
   try {
     const data = await serverChat(text);
+    removeThinking();
     addChatLine("jarvis", data.reply, data.sources);
-    await speakReply(data.reply);
+    // El texto se muestra YA, sin esperar al audio: la voz se pide en
+    // segundo plano y suena cuando esté lista.
+    speakReply(data.reply).catch(() => {});
   } catch (e) {
+    removeThinking();
     const reply = respond(text);
     addChatLine("jarvis", reply + "\n\n(Servidor no disponible, respondo en local)");
     speak(reply);
@@ -671,6 +707,9 @@ function init() {
     handleUserText(t);
   });
   $("inputText").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnSend").click(); });
+  document.querySelectorAll(".chip").forEach((b) => {
+    b.addEventListener("click", () => handleUserText(b.dataset.q));
+  });
   $("btnMic").addEventListener("click", toggleListening);
   $("btnTestVoice").addEventListener("click", () => { speakReply(greeting() + ", " + addressAs() + ". Soy Jarvis, a su servicio."); });
   $("btnVoiceToggle").addEventListener("click", () => {
