@@ -19,6 +19,33 @@ y mismas funciones, en un solo archivo estático.
    rama `main`, carpeta `/ (root)`. Guardar.
 4. La página queda en `https://<usuario>.github.io/jarvis-luis/`.
 
+## Servidor de IA y voz de nube (18 dic 2026)
+
+La app web ahora usa el servidor de Jarvis en Railway:
+
+- Servidor: https://jarvis-server-production-4bd56271.up.railway.app
+- Código del servidor: repositorio `Jarvis-Server` en GitHub
+  (`~/workspace/jarvis-server/`), Node + Express, una llave gratis de
+  Google Gemini (variable `GEMINI_API_KEY` en Railway).
+- Chat: `POST /api/chat {text, profileName, addressAs}` → `{reply,
+  sources:[{title, url}]}`. Gemini (gemini-flash-lite-latest) con
+  búsqueda web (DuckDuckGo, gratis) y fuentes citadas.
+- Voz: `POST /api/tts {text}` → `audio/wav`, voz de nube Charon,
+  es-MX, que se reproduce a 1.12x. No es Milton Wolch ni un clon.
+- Cómo funciona en la página: las preguntas generales, de actualidad,
+  clima, noticias y conversación van primero al servidor; si el
+  servidor no responde, da error o la voz de nube falla, la app
+  responde en local con las reglas de antes y la voz del aparato, y
+  avisa en el chat: «Servidor no disponible, respondo en local».
+- Los comandos de datos locales («Recuérdame…», «Anota que…», «Mis
+  pendientes», hora, fecha, perfil, temas de trabajo) siempre se
+  resuelven en el aparato, porque el servidor no conoce esos datos.
+- Los recordatorios, notas, pendientes, perfiles/PIN, banner de
+  vencidos y `localStorage` no cambiaron: todo sigue solo en el
+  aparato. Solo el chat y la voz pasan por el servidor cuando está
+  disponible. La cuota gratuita de Gemini es limitada; no se hacen
+  llamadas al servidor si no hay una pregunta que lo necesite.
+
 ## Qué hace
 
 - Perfiles por persona («¿Quién habla?»), Luis por defecto, con
@@ -29,6 +56,9 @@ y mismas funciones, en un solo archivo estático.
 - Chat por texto y por voz (Web Speech API, `es-MX`), y voz de lectura
   en español mexicano con velocidad 0.80x–1.40x (1.12x por defecto),
   tono 0.95, botón «Probar la voz» e interruptor «Voz: sí/no».
+  Con el servidor disponible, el chat es IA con búsqueda web y la voz
+  es la de nube (Charon); sin servidor, respuestas locales por reglas
+  y voz del aparato (ver «Servidor de IA» arriba).
 - Respuestas locales por reglas, sin nube ni IA: saludo según la hora
   (America/Mexico_City), hora y fecha, «Recuérdame … mañana a las 9»
   (mañana/hoy/pasado mañana, días de la semana, «a las HH[:MM]»),
@@ -43,8 +73,9 @@ y mismas funciones, en un solo archivo estático.
 
 ## Límites, dichos en la propia app
 
-- Sin nube, sin chat con IA y sin búsqueda web: las respuestas son
-  por reglas locales.
+- Con el servidor disponible, el chat es IA con búsqueda web y la voz
+  es de nube. Sin servidor, las respuestas son por reglas locales y la
+  voz es la del aparato; la app lo avisa en el chat.
 - Los recordatorios **no suenan como alarma con la página cerrada**;
   solo se ven al abrir la página.
 - Jarvis **no identifica voces**: el perfil se elige a mano.

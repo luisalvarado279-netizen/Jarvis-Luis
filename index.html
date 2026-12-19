@@ -63,6 +63,8 @@
     line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
   .msg.jarvis .bubble { background: #0E2A40; border: 1px solid #1E5A75; }
   .msg.user .bubble { background: #123B5C; border: 1px solid #33CFFF; }
+  .bubble .srcs { font-size: 11px; margin-top: 6px; color: #9FC3D8; }
+  .bubble .srcs a { color: #7FE7FF; }
   /* Voice card */
   .voice-card { background: #0B2237; border: 1px solid #1E5A75; border-radius: 10px;
     padding: 10px; margin: 10px 0; }
@@ -243,9 +245,16 @@
 
 <script>
 "use strict";
-/* Jarvis web — versión estática para GitHub Pages. Sin servidor, sin nube,
-   sin LLM, sin claves. Todo se guarda en localStorage de este navegador. */
+/* Jarvis web — versión estática para GitHub Pages. Los datos (perfiles,
+   recordatorios, notas, pendientes, conversación) se guardan en
+   localStorage de este navegador. El CHAT y la VOZ usan además el servidor
+   de IA de Luis cuando está disponible (ver SERVER_URL): POST /api/chat
+   (Gemini con búsqueda web) y POST /api/tts (voz de nube Charon, es-MX).
+   Si el servidor no responde, la app responde en local como antes, con la
+   voz del aparato, y lo avisa discretamente en el chat. */
 
+const SERVER_URL = "https://jarvis-server-production-4bd56271.up.railway.app";
+const SERVER_TIMEOUT_MS = 20000;
 const MX_TZ = "America/Mexico_City";
 const P = "jarvis-web-";
 const COLORS = ["#E8A317", "#4CAF50", "#2196F3", "#E91E63", "#9C27B0", "#00BCD4"];
@@ -423,12 +432,16 @@ function renderChat() {
   log.innerHTML = chat.map((o) => {
     const isUser = o.who === "user";
     const label = isUser ? "" : "<strong>Jarvis&nbsp;&nbsp;</strong>";
-    return '<div class="msg ' + (isUser ? "user" : "jarvis") + '"><div class="bubble">' + label + esc(o.text) + "</div></div>";
+    let srcHtml = "";
+    if (Array.isArray(o.sources) && o.sources.length > 0) {
+      srcHtml = '<div class="srcs">Fuentes: ' + o.sources.map((s) => '<a href="' + esc(s.url || "") + '" target="_blank" rel="noopener">' + esc(s.title || s.url || "") + "</a>").join(" · ") + "</div>";
+    }
+    return '<div class="msg ' + (isUser ? "user" : "jarvis") + '"><div class="bubble">' + label + esc(o.text) + srcHtml + "</div></div>";
   }).join("");
   log.scrollTop = log.scrollHeight;
 }
-function addChatLine(who, text) {
-  chat.push({ who, text });
+function addChatLine(who, text, sources) {
+  chat.push({ who, text, sources: Array.isArray(sources) ? sources : undefined });
   if (chat.length > 50) chat = chat.slice(chat.length - 50);
   saveChat(); renderChat();
 }
@@ -519,9 +532,10 @@ function checkPinGate() {
   }
 }
 
-/* ---------- voz ---------- */
+/* ---------- voz: nube primero, aparato como respaldo ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let recog = null, listening = false;
+let serverAudio = null;
 function speak(text) {
   if (!speakOn || !text || !("speechSynthesis" in window)) return;
   try {
@@ -535,11 +549,81 @@ function speak(text) {
     speechSynthesis.speak(u);
   } catch (e) {}
 }
-function handleUserText(text) {
+/* Voz de nube (Charon, es-MX) desde el servidor. Devuelve true si sonó. */
+async function speakViaServer(text) {
+  if (!speakOn || !text) return false;
+  try { if (serverAudio) { serverAudio.pause(); serverAudio = null; } } catch (e) {}
+  try { speechSynthesis.cancel(); } catch (e) {}
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), SERVER_TIMEOUT_MS);
+  try {
+    const r = await fetch(SERVER_URL + "/api/tts", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: text.slice(0, 2000) }), signal: ctrl.signal,
+    });
+    if (!r.ok) return false;
+    const blob = await r.blob();
+    if (!blob || blob.size === 0) return false;
+    const url = URL.createObjectURL(blob);
+    serverAudio = new Audio(url);
+    serverAudio.playbackRate = ttsRate;
+    await serverAudio.play();
+    return true;
+  } catch (e) { return false; } finally { clearTimeout(timer); }
+}
+/* Lee una respuesta en voz alta: nube primero, voz del aparato si falla. */
+async function speakReply(text) {
+  if (!speakOn || !text) return;
+  const ok = await speakViaServer(text);
+  if (!ok) speak(text);
+}
+/* ---------- chat con el servidor, con respaldo local ---------- */
+async function serverChat(text) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), SERVER_TIMEOUT_MS);
+  try {
+    const r = await fetch(SERVER_URL + "/api/chat", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, profileName: currentProfile ? currentProfile.name : "Luis", addressAs: addressAs() }),
+      signal: ctrl.signal,
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const data = await r.json();
+    if (!data || !data.reply) throw new Error("sin respuesta");
+    return { reply: data.reply, sources: Array.isArray(data.sources) ? data.sources : [] };
+  } finally { clearTimeout(timer); }
+}
+/* Comandos que son datos locales (recordatorios, notas, pendientes, hora,
+   fecha, perfil, temas de trabajo): siempre se resuelven en el aparato,
+   porque el servidor no conoce esos datos ni debe guardarlos. Todo lo
+   demás (preguntas, actualidad, clima, noticias, conversación) va primero
+   al servidor de IA y, si no está disponible, cae al local. */
+function isLocalCommand(text) {
+  const low = text.toLowerCase();
+  return /^(recuérdame|recuerdame|recuerda que|recuerda|anota|apunta|nueva tarea|agrega pendiente|agregar pendiente)\b/.test(low)
+    || low.indexOf("mis pendientes") >= 0 || low.indexOf("mis recordatorios") >= 0 || low.indexOf("mis notas") >= 0
+    || low.indexOf("qué hora") >= 0 || low.indexOf("que hora") >= 0
+    || low.indexOf("qué día") >= 0 || low.indexOf("que dia") >= 0 || low.indexOf("qué fecha") >= 0 || low.indexOf("que fecha") >= 0
+    || low.indexOf("quién habla") >= 0 || low.indexOf("quien habla") >= 0 || low.indexOf("cambiar de perfil") >= 0
+    || low.indexOf("gmvykon") >= 0 || low.indexOf("sany") >= 0 || low.indexOf("almac") >= 0 || low.indexOf("refacci") >= 0 || low.indexOf("trabajo") >= 0;
+}
+async function handleUserText(text) {
   addChatLine("user", text);
-  const reply = respond(text);
-  addChatLine("jarvis", reply);
-  speak(reply);
+  if (isLocalCommand(text)) {
+    const reply = respond(text);
+    addChatLine("jarvis", reply);
+    speak(reply);
+    return;
+  }
+  try {
+    const data = await serverChat(text);
+    addChatLine("jarvis", data.reply, data.sources);
+    await speakReply(data.reply);
+  } catch (e) {
+    const reply = respond(text);
+    addChatLine("jarvis", reply + "\n\n(Servidor no disponible, respondo en local)");
+    speak(reply);
+  }
 }
 function toggleListening() {
   if (!SR) { alert("Este navegador no tiene reconocimiento de voz. Puede escribirle a Jarvis."); return; }
@@ -588,7 +672,7 @@ function init() {
   });
   $("inputText").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnSend").click(); });
   $("btnMic").addEventListener("click", toggleListening);
-  $("btnTestVoice").addEventListener("click", () => speak(greeting() + ", " + addressAs() + ". Soy Jarvis, a su servicio."));
+  $("btnTestVoice").addEventListener("click", () => { speakReply(greeting() + ", " + addressAs() + ". Soy Jarvis, a su servicio."); });
   $("btnVoiceToggle").addEventListener("click", () => {
     speakOn = !speakOn; store("speak_on", speakOn);
     $("btnVoiceToggle").textContent = speakOn ? "Voz: sí" : "Voz: no";
