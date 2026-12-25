@@ -2,163 +2,223 @@
 <html lang="es-MX">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#050A14">
 <title>Jarvis — Asistente personal</title>
 <style>
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; }
-  body {
-    background: #050A14; color: #fff;
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-    min-height: 100vh;
-  }
-  .app { max-width: 560px; margin: 0 auto; padding: 10px 10px 12px;
-    display: flex; flex-direction: column; min-height: 100vh; }
-  /* Reactor */
-  .reactor-wrap { text-align: center; padding-top: 4px; }
-  .reactor { width: 108px; height: 108px; display: block; margin: 0 auto; }
-  .spin { transform-origin: 54px 54px; animation: spin 14s linear infinite; }
-  .spin-rev { transform-origin: 54px 54px; animation: spin-rev 22s linear infinite; }
+  :root { --bg:#050A14; --cy:#00D4FF; --cy2:#7FE7FF; --ink:#E8F7FF; --mut:#9FC3D8;
+    --panel:#0A1B2D; --line:#1B4A63;
+    --hud: "Roboto Condensed", sans-serif-condensed, "Arial Narrow", system-ui, sans-serif; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body { background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  /* Fondo HUD: capa fija y estática, se pinta una sola vez */
+  body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(90% 46% at 50% 0%, rgba(0,212,255,.17), rgba(0,212,255,0) 70%),
+      linear-gradient(rgba(0,212,255,.04) 1px, transparent 1px) 0 0 / 100% 36px,
+      linear-gradient(90deg, rgba(0,212,255,.04) 1px, transparent 1px) 50% 0 / 36px 100%; }
+  button { font: inherit; }
+  :focus-visible { outline: 2px solid var(--cy2); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  .app { max-width: 620px; margin: 0 auto; height: 100vh; height: 100dvh;
+    padding: calc(8px + env(safe-area-inset-top)) 14px calc(10px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; }
+
+  /* Encabezado: grande al inicio, compacto al conversar */
+  .head { display: flex; flex-direction: column; align-items: center; flex: none; padding: 6px 0 12px; }
+  .head-txt { text-align: center; }
+  h1.title { font-family: var(--hud); color: var(--cy); font-size: 30px; line-height: 1.1; font-weight: 700;
+    letter-spacing: .38em; margin: 10px -.38em 4px 0; text-shadow: 0 0 18px rgba(0,212,255,.45); }
+  .subtitle { color: var(--mut); font-size: 13px; margin: 0; }
+  .status { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 13px; color: var(--cy2); }
+  .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .status.local { color: #FFC9C9; }
+  .compact .head { flex-direction: row; gap: 12px; padding: 0 0 8px; }
+  .compact .head-txt { text-align: left; }
+  .compact h1.title { font-size: 20px; margin: 0; }
+  .compact .subtitle { display: none; }
+  .compact .status { margin: 2px 0 0; }
+
+  /* Reactor: cada anillo es su propia capa; solo se animan transform y
+     opacity, así que lo mueve la GPU sin repintar la página. */
+  .reactor { position: relative; width: 156px; height: 156px; flex: none; }
+  .compact .reactor { width: 52px; height: 52px; }
+  .reactor > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .halo { inset: -22%; width: 144%; height: 144%; border-radius: 50%; opacity: .5;
+    background: radial-gradient(circle, rgba(0,212,255,.5), rgba(0,212,255,0) 66%);
+    animation: breathe 4.5s ease-in-out infinite; will-change: transform, opacity; }
+  .r1, .r2, .r3 { will-change: transform; }
+  .r1 { animation: spin 18s linear infinite; }
+  .r2 { animation: spin 26s linear infinite reverse; }
+  .r3 { animation: spin 60s linear infinite; }
+  .core { will-change: transform; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  @keyframes spin-rev { to { transform: rotate(-360deg); } }
-  @media (prefers-reduced-motion: reduce) { .spin, .spin-rev { animation: none; } }
-  h1.title { color: #00D4FF; font-size: 24px; letter-spacing: .35em;
-    margin: 6px 0 2px; text-align: center; font-weight: 700; }
-  .subtitle { color: #9FC3D8; font-size: 12px; text-align: center; margin: 0; }
-  .warn { color: #9FC3D8; font-size: 10px; text-align: center; margin: 4px 8px 8px; }
-  /* Profile bar: one row, no wrap */
-  .prof-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
-  .prof-chip { flex: 1 1 auto; min-width: 0; background: #0B2237; border: 1px solid #00D4FF;
-    border-radius: 16px; padding: 6px 10px; font-size: 13px; white-space: nowrap;
-    overflow: hidden; text-overflow: ellipsis; }
-  .prof-chip .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%;
-    margin-right: 6px; vertical-align: -1px; }
-  /* Tabs: one row, equal width, no wrapping */
-  .tabs { display: flex; gap: 3px; margin-bottom: 8px; }
-  .tab { flex: 1 1 0; min-width: 0; padding: 7px 0; font-size: 11px; text-align: center;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
-    border-radius: 8px; border: 1px solid #00D4FF; background: #0A1A2E; color: #00D4FF; }
-  .tab.active { background: #00D4FF; color: #04121F; font-weight: 700; }
-  /* Overdue banner */
-  .banner { display: none; background: #8E1626; border: 1px solid #FF6B6B; border-radius: 8px;
-    padding: 10px; margin-bottom: 8px; }
+  @keyframes breathe { 50% { transform: scale(1.1); opacity: .85; } }
+  @keyframes talk { 0%,100% { transform: scale(1); } 30% { transform: scale(1.12); } 60% { transform: scale(.96); } 80% { transform: scale(1.07); } }
+  [data-state="thinking"] .r1 { animation-duration: 1.6s; }
+  [data-state="thinking"] .r2 { animation-duration: 2.6s; }
+  [data-state="thinking"] .halo { animation-duration: 1.2s; }
+  [data-state="speaking"] .core { animation: talk .9s ease-in-out infinite; }
+  [data-state="speaking"] .halo { animation-duration: .9s; }
+  [data-state="listening"] .halo { animation-duration: 1.4s; }
+  [data-state="listening"] .r1 { animation-duration: 6s; }
+
+  /* Perfil */
+  .prof-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex: none; }
+  .prof-chip { flex: 1 1 auto; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prof-chip .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 8px 0 2px; }
+
+  /* Pestañas */
+  .tabs { display: flex; flex: none; border-bottom: 1px solid var(--line); }
+  .tab { position: relative; flex: 1 1 auto; min-height: 44px; padding: 0 6px; font-size: 14px; white-space: nowrap;
+    cursor: pointer; border: 0; background: none; color: var(--mut); }
+  .tab::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px; background: var(--cy);
+    box-shadow: 0 0 10px var(--cy); transform: scaleX(0); transition: transform .2s ease-out; }
+  .tab.active { color: var(--cy); font-weight: 600; }
+  .tab.active::after { transform: none; }
+  .badge { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; background: #B3202F;
+    color: #fff; font-size: 12px; line-height: 18px; font-weight: 700; }
+
+  /* Aviso de vencidos */
+  .banner { display: none; flex: none; background: #6E1220; border: 1px solid #FF6B6B; border-radius: 10px;
+    padding: 12px; margin-top: 10px; max-height: 40%; overflow-y: auto; }
   .banner.show { display: block; }
-  .banner h3 { margin: 0 0 6px; font-size: 15px; }
-  .banner .row { display: flex; gap: 8px; align-items: center; margin: 4px 0; font-size: 13px; }
+  .banner h3 { margin: 0 0 6px; font-size: 16px; }
+  .banner .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 14px; }
   .banner .row span { flex: 1 1 auto; }
-  .banner button { background: #fff; color: #000; border: 0; border-radius: 6px;
-    padding: 5px 8px; font-size: 12px; cursor: pointer; white-space: nowrap; }
-  .banner .note { font-size: 11px; margin: 6px 0 0; }
-  /* Content area */
-  .content { flex: 1 1 auto; overflow-y: auto; min-height: 120px; }
+  .banner button { background: #fff; color: #3A0710; border: 0; border-radius: 8px; min-height: 36px;
+    padding: 0 12px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .banner .note { font-size: 12px; margin: 6px 0 0; }
+
+  /* Voz: plegable, con todos los controles */
+  .voice-card { flex: none; border-bottom: 1px solid var(--line); }
+  .voice-card summary { display: flex; align-items: center; justify-content: space-between; min-height: 42px; padding: 0 4px;
+    cursor: pointer; font-size: 13px; color: var(--cy2); list-style: none; }
+  .voice-card summary::-webkit-details-marker { display: none; }
+  .voice-card summary svg { transition: transform .2s; }
+  .voice-card[open] summary svg { transform: rotate(180deg); }
+  .voice-body { padding: 2px 4px 12px; }
+  .voice-row { display: flex; gap: 8px; }
+  .voice-row .btn { flex: 1 1 0; }
+  .rate-label { font-size: 13px; margin: 12px 0 0; font-variant-numeric: tabular-nums; }
+  input[type="range"] { width: 100%; height: 32px; margin: 0; accent-color: var(--cy); }
+  .voice-unsupported { color: var(--mut); font-size: 13px; margin: 4px 0 0; }
+  .voice-unsupported:empty { display: none; }
+
+  /* Contenido: lo único que se desplaza */
+  .content { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; position: relative;
+    padding: 12px 2px 16px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   .pane { display: none; }
   .pane.active { display: block; }
-  .hint { color: #9FC3D8; font-size: 12px; margin: 8px 0 4px; }
-  /* Chat bubbles */
-  .msg { display: flex; margin: 6px 0; }
-  .msg.jarvis { justify-content: flex-start; }
+  .warn, .hint, .foot { color: var(--mut); font-size: 13px; line-height: 1.5; margin: 0 0 8px; }
+
+  /* Conversación */
+  .msg { display: flex; margin: 0 0 18px; contain: layout style; }
   .msg.user { justify-content: flex-end; }
-  .bubble { max-width: 88%; padding: 8px 10px; border-radius: 12px; font-size: 14px;
-    line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
-  .msg.jarvis .bubble { background: #0E2A40; border: 1px solid #1E5A75; }
-  .msg.user .bubble { background: #123B5C; border: 1px solid #33CFFF; }
-  .bubble .srcs { font-size: 11px; margin-top: 6px; color: #9FC3D8; }
-  .bubble .srcs a { color: #7FE7FF; }
-  .thinking .bubble { opacity: .85; }
-  .thinking .dots { animation: blink 1s infinite; }
-  @keyframes blink { 50% { opacity: .25; } }
-  /* Suggestion chips: tap instead of typing everything exact */
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
-  .chip { background: #0A1A2E; color: #7FE7FF; border: 1px solid #1E5A75;
-    border-radius: 16px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
-  /* Voice card */
-  .voice-card { background: #0B2237; border: 1px solid #1E5A75; border-radius: 10px;
-    padding: 10px; margin: 10px 0; }
-  .voice-card h2 { color: #00D4FF; font-size: 14px; margin: 0 0 6px; }
-  .voice-row { display: flex; gap: 6px; }
-  .voice-row .btn { flex: 1 1 0; }
-  .rate-label { font-size: 12px; margin: 8px 0 0; }
-  input[type="range"] { width: 100%; accent-color: #00D4FF; }
-  .voice-unsupported { color: #9FC3D8; font-size: 12px; margin: 6px 0 0; }
-  /* Items */
-  .add-row { display: flex; gap: 6px; margin-bottom: 8px; }
+  .msg.new { animation: enter .24s ease-out; }
+  @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
+  .bubble { font-size: 16px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.jarvis .bubble { width: 100%; }
+  .msg.user .bubble { max-width: 84%; padding: 9px 14px; border-radius: 16px 16px 4px 16px;
+    background: #0D3B57; border: 1px solid #1F7FA3; }
+  .who { display: block; font-family: var(--hud); font-size: 13px; font-weight: 700; letter-spacing: .14em; color: var(--cy); }
+  .srcs { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 13px; color: var(--mut); white-space: normal; }
+  .srcs a { color: var(--cy2); text-underline-offset: 3px; }
+  .dots i { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--cy);
+    animation: blink 1.1s infinite; }
+  .dots i:nth-child(2) { animation-delay: .18s; } .dots i:nth-child(3) { animation-delay: .36s; }
+  @keyframes blink { 0%,100% { opacity: .2; } 40% { opacity: 1; } }
+
+  /* Sugerencias */
+  .chips { display: flex; flex: none; gap: 8px; overflow-x: auto; padding: 8px 2px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; min-height: 36px; background: var(--panel); color: var(--cy2); border: 1px solid var(--line);
+    border-radius: 18px; padding: 0 14px; font-size: 13px; cursor: pointer; }
+
+  /* Listas */
+  .add-row { display: flex; gap: 8px; margin-bottom: 10px; }
   .add-row input { flex: 1 1 auto; min-width: 0; }
-  .item-row { display: flex; gap: 6px; align-items: center; background: #0B2237;
-    border: 1px solid #1E5A75; border-radius: 8px; padding: 8px; margin-bottom: 6px; }
-  .item-row .txt { flex: 1 1 auto; font-size: 14px; min-width: 0; }
-  .item-row .txt small { display: block; color: #9FC3D8; font-size: 12px; }
-  .item-row.done .txt { color: #9FC3D8; text-decoration: line-through; }
-  .empty { color: #9FC3D8; font-size: 13px; }
-  /* Buttons / inputs */
-  .btn { background: #00D4FF; color: #04121F; border: 0; border-radius: 8px;
-    padding: 8px 10px; font-size: 13px; cursor: pointer; white-space: nowrap; }
-  .btn.ghost { background: #0A1A2E; color: #00D4FF; border: 1px solid #00D4FF; }
-  .btn.small { font-size: 11px; padding: 5px 6px; }
-  input[type="text"], input[type="password"] { background: #0A1A2E; color: #fff;
-    border: 1px solid #1E5A75; border-radius: 8px; padding: 9px 10px; font-size: 14px; }
-  input::placeholder { color: #9FC3D8; }
-  /* Bottom bar */
-  .bottom { display: flex; gap: 6px; align-items: center; background: #0B2237;
-    border: 1px solid #1E5A75; border-radius: 10px; padding: 6px 8px; margin-top: 8px; }
-  .bottom input { flex: 1 1 auto; min-width: 0; background: transparent; border: 0; padding: 8px 4px; }
-  .bottom input:focus { outline: none; }
-  .mic-on { background: #FF6B6B !important; }
-  .foot { color: #9FC3D8; font-size: 10px; margin: 6px 0 0; }
-  /* Modals */
-  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.7);
-    align-items: center; justify-content: center; padding: 16px; z-index: 10; }
+  .item-row { display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); padding: 10px 2px; }
+  .item-row .txt { flex: 1 1 auto; font-size: 16px; min-width: 0; overflow-wrap: anywhere; }
+  .item-row .txt small { display: block; color: var(--mut); font-size: 13px; margin-top: 2px; }
+  .item-row.done .txt { color: var(--mut); text-decoration: line-through; }
+  .empty { color: var(--mut); font-size: 15px; padding: 18px 2px; margin: 0; }
+
+  /* Botones y campos */
+  .btn { background: var(--cy); color: #04121F; border: 0; border-radius: 10px; min-height: 42px; padding: 0 14px;
+    font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn.ghost { background: transparent; color: var(--cy2); border: 1px solid var(--line); }
+  .btn.small { min-height: 38px; font-size: 13px; padding: 0 12px; }
+  .btn:active, .chip:active { transform: scale(.97); }
+  input[type="text"], input[type="password"] { background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 10px; min-height: 44px; padding: 0 12px; font-size: 16px; }
+  input::placeholder { color: var(--mut); opacity: 1; }
+
+  /* Barra para escribir */
+  .bottom { display: flex; flex: none; gap: 6px; align-items: center; background: var(--panel); margin-top: 4px;
+    border: 1px solid #24708F; border-radius: 26px; padding: 4px; }
+  .bottom:focus-within { border-color: var(--cy); box-shadow: 0 0 0 3px rgba(0,212,255,.16); }
+  .bottom input[type="text"] { flex: 1 1 auto; min-width: 0; background: transparent; border: 0; padding: 0 6px 0 14px; outline: none; }
+  .round { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
+  .mic-on { background: #FF6B6B !important; color: #2A0509 !important; }
+
+  /* Ventanas */
+  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(2,6,12,.82); align-items: center; justify-content: center;
+    padding: 16px; z-index: 10; }
+  #modalPin { background: var(--bg); }
   .modal-bg.show { display: flex; }
-  .modal { background: #0B2237; border: 1px solid #00D4FF; border-radius: 12px;
-    padding: 16px; width: 100%; max-width: 420px; }
-  .modal h2 { margin: 0 0 8px; color: #00D4FF; font-size: 16px; }
-  .modal p { font-size: 13px; color: #9FC3D8; margin: 0 0 10px; }
-  .modal input { width: 100%; margin-bottom: 8px; }
-  .modal .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
-  .modal .list-btn { display: block; width: 100%; text-align: left; margin-bottom: 6px;
-    background: #0A1A2E; color: #fff; border: 1px solid #1E5A75; border-radius: 8px;
-    padding: 10px; font-size: 14px; cursor: pointer; }
-  .error { color: #FF6B6B; font-size: 13px; min-height: 18px; margin: 0 0 4px; }
-  .swatches { display: flex; gap: 6px; margin-bottom: 8px; }
-  .swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+  .modal { background: var(--panel); border: 1px solid #24708F; border-radius: 16px; padding: 20px; width: 100%; max-width: 420px;
+    max-height: 100%; overflow-y: auto; animation: enter .2s ease-out; }
+  .modal h2 { margin: 0 0 12px; color: var(--cy); font-size: 19px; }
+  .modal p { font-size: 14px; color: var(--mut); margin: 0 0 12px; }
+  .modal input { width: 100%; margin-bottom: 10px; background: var(--bg) !important; }
+  .modal .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+  .modal .list-btn { display: block; width: 100%; min-height: 48px; text-align: left; margin-bottom: 8px; background: var(--bg);
+    color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 0 14px; font-size: 16px; cursor: pointer; }
+  .modal p.error { color: #FF9C9C; font-size: 14px; min-height: 20px; margin: 0 0 4px; }
+  .swatches { display: flex; gap: 10px; margin: 4px 0 10px; }
+  .swatch { width: 36px; height: 36px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
   .swatch.sel { border-color: #fff; }
+
+  /* Pantallas bajas (teclado abierto u horizontal) */
+  @media (max-height: 520px) {
+    .prof-bar, .voice-card:not([open]), .chips { display: none; }
+    .reactor, .compact .reactor { width: 40px; height: 40px; }
+    .head { flex-direction: row; gap: 12px; padding: 0 0 4px; }
+    .head-txt { text-align: left; } .subtitle { display: none; }
+    h1.title { font-size: 18px; margin: 0; } .status { margin: 0; }
+  }
+  @media (max-width: 380px) { .tab { font-size: 13px; padding: 0 3px; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
-<div class="app">
-  <div class="reactor-wrap" aria-hidden="true">
-    <svg class="reactor" viewBox="0 0 108 108">
-      <defs>
-        <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#EAFBFF"/>
-          <stop offset="45%" stop-color="#7FE7FF"/>
-          <stop offset="100%" stop-color="#00D4FF" stop-opacity="0"/>
-        </radialGradient>
-      </defs>
-      <circle cx="54" cy="54" r="52" fill="none" stroke="#00D4FF" stroke-width="1.5" opacity="0.7"/>
-      <circle cx="54" cy="54" r="46" fill="none" stroke="#33CFFF" stroke-width="1" opacity="0.5"/>
-      <g class="spin">
-        <circle cx="54" cy="54" r="40" fill="none" stroke="#33CFFF" stroke-width="6"
-          stroke-linecap="round" stroke-dasharray="60 191"/>
-        <circle cx="54" cy="54" r="40" fill="none" stroke="#00D4FF" stroke-width="6"
-          stroke-linecap="round" stroke-dasharray="40 211" transform="rotate(180 54 54)"/>
-      </g>
-      <g class="spin-rev">
-        <circle cx="54" cy="54" r="31" fill="none" stroke="#7FE7FF" stroke-width="2"
-          stroke-dasharray="4 8"/>
-      </g>
-      <circle cx="54" cy="54" r="22" fill="url(#coreGlow)"/>
-      <circle cx="54" cy="54" r="13" fill="#EAFBFF"/>
-      <circle cx="54" cy="54" r="13" fill="none" stroke="#00D4FF" stroke-width="2"/>
-      <circle cx="54" cy="14" r="2" fill="#FFB347"/>
-      <circle cx="54" cy="94" r="2" fill="#FFB347"/>
-      <circle cx="14" cy="54" r="2" fill="#FFB347"/>
-      <circle cx="94" cy="54" r="2" fill="#FFB347"/>
-    </svg>
-  </div>
-  <h1 class="title">JARVIS</h1>
-  <p class="subtitle">Asistente personal &nbsp;•&nbsp; Vida cotidiana</p>
-  <p class="warn">Solo uso personal. Sin temas de trabajo. Los recordatorios no suenan como alarma con la página cerrada.</p>
+<div class="app" id="app" data-state="idle">
+  <header class="head">
+    <div class="reactor" aria-hidden="true">
+      <div class="halo"></div>
+      <svg class="r3" viewBox="0 0 108 108"><g fill="none">
+        <circle cx="54" cy="54" r="52.5" stroke="#00D4FF" opacity=".55"/>
+        <circle cx="54" cy="54" r="48.5" stroke="#7FE7FF" stroke-width="3.5" stroke-dasharray=".9 4.18" opacity=".7"/></g></svg>
+      <svg class="r1" viewBox="0 0 108 108"><g fill="none" stroke-width="5">
+        <circle cx="54" cy="54" r="41" stroke="#00D4FF" stroke-dasharray="66 19.87"/>
+        <circle cx="54" cy="54" r="36" stroke="#33CFFF" stroke-width="1" opacity=".6"/></g></svg>
+      <svg class="r2" viewBox="0 0 108 108"><g fill="none">
+        <circle cx="54" cy="54" r="30" stroke="#7FE7FF" stroke-width="6" stroke-dasharray="13.85 5" opacity=".55"/>
+        <circle cx="54" cy="54" r="24.5" stroke="#00D4FF" stroke-width="1.5"/></g></svg>
+      <svg class="core" viewBox="0 0 108 108">
+        <defs><radialGradient id="coreGlow"><stop offset="0" stop-color="#fff"/><stop offset=".42" stop-color="#C9F6FF"/>
+          <stop offset=".7" stop-color="#00D4FF" stop-opacity=".75"/><stop offset="1" stop-color="#00D4FF" stop-opacity="0"/></radialGradient></defs>
+        <circle cx="54" cy="54" r="24" fill="url(#coreGlow)"/></svg>
+    </div>
+    <div class="head-txt">
+      <h1 class="title">JARVIS</h1>
+      <p class="subtitle">Asistente personal para la vida cotidiana</p>
+      <p class="status" id="status" role="status">Conectando</p>
+    </div>
+  </header>
 
   <div class="prof-bar">
     <div class="prof-chip" id="profileChip"><span class="dot" id="profileDot"></span><span id="profileLabel">¿Quién habla? Luis</span></div>
@@ -166,12 +226,12 @@
     <button class="btn ghost small" id="btnAddPerson" type="button">+ Persona</button>
   </div>
 
-  <div class="tabs" role="tablist">
+  <nav class="tabs" aria-label="Secciones">
     <button class="tab active" data-tab="chat" type="button">Chat</button>
-    <button class="tab" data-tab="reminder" type="button">Recordatorios</button>
+    <button class="tab" data-tab="reminder" type="button">Recordatorios<span class="badge" id="badge" hidden></span></button>
     <button class="tab" data-tab="note" type="button">Notas</button>
     <button class="tab" data-tab="task" type="button">Pendientes</button>
-  </div>
+  </nav>
 
   <div class="banner" id="banner">
     <h3 id="bannerTitle">⚠ Recordatorios vencidos</h3>
@@ -179,41 +239,50 @@
     <p class="note">Aviso: los recordatorios no suenan como alarma con la página cerrada.</p>
   </div>
 
-  <div class="content">
+  <details class="voice-card" id="voiceCard">
+    <summary><span id="voiceSummary">Voz mexicana formal</span>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+    <div class="voice-body">
+      <div class="voice-row">
+        <button class="btn" id="btnTestVoice" type="button">Probar la voz</button>
+        <button class="btn ghost" id="btnVoiceToggle" type="button">Voz: sí</button>
+      </div>
+      <p class="rate-label" id="rateLabel">Velocidad: 1.12x</p>
+      <input type="range" id="rateRange" min="80" max="140" value="112" step="1" aria-label="Velocidad de la voz">
+      <p class="voice-unsupported" id="voiceSupport"></p>
+    </div>
+  </details>
+
+  <main class="content" id="content">
     <div class="pane active" id="pane-chat">
       <div id="chatLog"></div>
-      <p class="hint">Pruebe: «Recuérdame comprar leche mañana a las 9», «Anota que el cumpleaños es el 5 de mayo», «Mis pendientes», «¿Qué hora es?»</p>
-      <div class="chips" id="chips">
-        <button class="chip" type="button" data-q="¿Qué clima hace hoy?">¿Qué clima hace hoy?</button>
-        <button class="chip" type="button" data-q="Mis pendientes">Mis pendientes</button>
-        <button class="chip" type="button" data-q="Recuérdame comprar leche mañana a las 9">Recuérdame comprar leche mañana a las 9</button>
-      </div>
-      <div class="voice-card">
-        <h2>Voz mexicana formal</h2>
-        <div class="voice-row">
-          <button class="btn" id="btnTestVoice" type="button">Probar la voz</button>
-          <button class="btn ghost" id="btnVoiceToggle" type="button">Voz: sí</button>
-        </div>
-        <p class="rate-label" id="rateLabel">Velocidad: 1.12x</p>
-        <input type="range" id="rateRange" min="80" max="140" value="112" step="1" aria-label="Velocidad de la voz">
-        <p class="voice-unsupported" id="voiceSupport"></p>
+      <div id="intro">
+        <p class="hint">Pruebe: «Recuérdame comprar leche mañana a las 9», «Anota que el cumpleaños es el 5 de mayo», «Mis pendientes», «¿Qué hora es?»</p>
+        <p class="warn">Solo uso personal. Sin temas de trabajo. Los recordatorios no suenan como alarma con la página cerrada.</p>
+        <p class="foot">Jarvis no identifica voces: el perfil se elige a mano. PIN opcional por perfil. Sus recordatorios, notas y pendientes se guardan solo en este aparato y navegador; lo que le pregunta a la IA pasa por el servidor.</p>
       </div>
     </div>
     <div class="pane" id="pane-items">
       <div class="add-row">
-        <input type="text" id="newItemText" placeholder="Escriba un recordatorio, nota o pendiente" autocomplete="off">
+        <input type="text" id="newItemText" placeholder="Escriba un recordatorio" aria-label="Nuevo elemento" autocomplete="off">
         <button class="btn" id="btnAddItem" type="button">Agregar</button>
       </div>
       <div id="itemsList"></div>
     </div>
-  </div>
+  </main>
 
-  <div class="bottom">
-    <input type="text" id="inputText" placeholder="Escribirle a Jarvis" autocomplete="off">
-    <button class="btn" id="btnMic" type="button" aria-label="Hablar por micrófono">🎤</button>
-    <button class="btn" id="btnSend" type="button">Enviar</button>
+  <div class="chips" id="chips">
+    <button class="chip" type="button" data-q="¿Qué clima hace hoy?">¿Qué clima hace hoy?</button>
+    <button class="chip" type="button" data-q="Mis pendientes">Mis pendientes</button>
+    <button class="chip" type="button" data-q="Recuérdame comprar leche mañana a las 9">Recuérdame comprar leche mañana a las 9</button>
   </div>
-  <p class="foot">Jarvis no identifica voces: el perfil se elige a mano. PIN opcional por perfil. Datos solo en este aparato y navegador.</p>
+  <div class="bottom">
+    <input type="text" id="inputText" placeholder="Escribirle a Jarvis" aria-label="Escribirle a Jarvis" autocomplete="off" enterkeyhint="send">
+    <button class="btn ghost round" id="btnMic" type="button" aria-label="Hablar por micrófono">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <button class="btn round" id="btnSend" type="button" aria-label="Enviar">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+  </div>
 </div>
 
 <!-- Modal: elegir perfil -->
@@ -266,7 +335,8 @@
    voz del aparato, y lo avisa discretamente en el chat. */
 
 const SERVER_URL = "https://jarvis-server-production-4bd56271.up.railway.app";
-const SERVER_TIMEOUT_MS = 20000;
+const SERVER_TIMEOUT_MS = 20000; // por petición: cada frase de voz tiene su propio límite
+const MEMORY_MESSAGES = 12;      // mensajes anteriores que Jarvis toma en cuenta
 const MX_TZ = "America/Mexico_City";
 const P = "jarvis-web-";
 const COLORS = ["#E8A317", "#4CAF50", "#2196F3", "#E91E63", "#9C27B0", "#00BCD4"];
@@ -326,7 +396,7 @@ function fmtDateTime(ms) {
 function fmtTime(ms) {
   return new Intl.DateTimeFormat("es-MX", { timeZone: MX_TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ms));
 }
-function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 /* Entrada tolerante: Luis no tiene que escribirlo todo exacto. Se normaliza
    (minúsculas, sin acentos, sin signos) antes de comparar comandos, y se
    aceptan sinónimos: recuerdame/recordar, anota/anotar/nota/apunta,
@@ -337,10 +407,12 @@ function norm(s) {
 }
 
 /* ---------- recordatorios: parseo de fecha/hora en español ---------- */
+/* norm() quita los dos puntos: "9:30" se pasa a "9h30" para no perder los minutos. */
+function normTime(s) { return norm(String(s || "").replace(/(\d{1,2}):(\d{2})/g, "$1h$2")); }
 function parseReminderDue(raw) {
-  const low = norm(raw);
+  const low = normTime(raw);
   let hour = -1, minute = 0;
-  const m = low.match(/a las\s+(\d{1,2})(?::(\d{2}))?\s*(de la (manana|tarde|noche)|am|pm)?/);
+  const m = low.match(/a las\s+(\d{1,2})(?:h(\d{2}))?\s*(de la (manana|tarde|noche)|am|pm)?/);
   if (m) {
     hour = parseInt(m[1], 10);
     if (m[2] != null) minute = parseInt(m[2], 10);
@@ -372,9 +444,9 @@ function parseReminderDue(raw) {
   return c.getTime();
 }
 function cleanReminderText(body) {
-  let s = norm(body);
+  let s = normTime(body);
   s = s.replace(/\bpasado manana\b/g, "").replace(/\bmanana\b/g, "").replace(/\bhoy\b/g, "");
-  s = s.replace(/\ba las\s+\d{1,2}(:\d{2})?\s*(de la (manana|tarde|noche)|am|pm)?/g, "");
+  s = s.replace(/\ba las\s+\d{1,2}(h\d{2})?\s*(de la (manana|tarde|noche)|am|pm)?/g, "");
   s = s.replace(/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/g, "");
   s = s.replace(/\bpor favor\b/g, "").replace(/\s+/g, " ").trim();
   if (s.length > 0) s = s.charAt(0).toUpperCase() + s.slice(1);
@@ -447,23 +519,92 @@ function respond(raw) {
 }
 
 /* ---------- render ---------- */
+/* Estado visible: el reactor y el texto muestran qué hace Jarvis. */
+let serverUp = null;
+function setState(st) {
+  $("app").dataset.state = st;
+  const el = $("status");
+  const label = { thinking: "Pensando", speaking: "Hablando", listening: "Escuchando" }[st]
+    || (serverUp === null ? "Conectando" : serverUp ? "En línea" : "Modo local, sin servidor");
+  if (el.textContent !== label) el.textContent = label;
+  el.classList.toggle("local", st === "idle" && serverUp === false);
+}
+/* Revisa el servidor al abrir. /api/health no gasta cuota de Gemini. */
+async function checkServer() {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), SERVER_TIMEOUT_MS);
+  try {
+    const r = await fetch(SERVER_URL + "/api/health", { signal: ctrl.signal });
+    serverUp = r.ok;
+  } catch (e) { serverUp = false; }
+  clearTimeout(timer);
+  if ($("app").dataset.state === "idle") setState("idle");
+}
+/* Fuentes: quita la redirección de DuckDuckGo y solo acepta http(s). */
+function cleanUrl(u) {
+  try {
+    const x = new URL(String(u || ""), "https://duckduckgo.com");
+    const real = /(^|\.)duckduckgo\.com$/.test(x.hostname) && x.searchParams.get("uddg");
+    const out = real ? new URL(real) : x;
+    return /^https?:$/.test(out.protocol) ? out.href : "";
+  } catch (e) { return ""; }
+}
+/* Texto seguro con negritas y viñetas sencillas de la IA. */
+function fmtText(t) {
+  return esc(t).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/^[ \t]*[*-][ \t]+/gm, "• ");
+}
+function msgNode(o) {
+  const isUser = o.who === "user";
+  const d = document.createElement("div");
+  d.className = "msg " + (isUser ? "user" : "jarvis");
+  let srcHtml = "";
+  if (Array.isArray(o.sources)) {
+    const links = o.sources.map((s) => ({ u: cleanUrl(s.url), t: s.title })).filter((s) => s.u)
+      .map((s) => '<a href="' + esc(s.u) + '" target="_blank" rel="noopener">' + esc(s.t || s.u) + "</a>");
+    if (links.length) srcHtml = '<div class="srcs"><span>Fuentes:</span>' + links.join("") + "</div>";
+  }
+  d.innerHTML = '<div class="bubble">' + (isUser ? "" : '<span class="who">JARVIS</span>') + (isUser ? esc(o.text) : fmtText(o.text)) + srcHtml + "</div>";
+  return d;
+}
+/* Muestra el último mensaje; si es muy largo, desde su principio. */
+function scrollToMsg(node) {
+  const c = $("content");
+  if (activeTab !== "chat" || !node) return;
+  const top = node.getBoundingClientRect().top - c.getBoundingClientRect().top + c.scrollTop - 12;
+  const end = $("chatLog").getBoundingClientRect().bottom - c.getBoundingClientRect().top + c.scrollTop - c.clientHeight;
+  c.scrollTop = Math.max(0, Math.min(top, end));
+}
+function updateCompact() {
+  $("app").classList.toggle("compact", activeTab !== "chat" || chat.some((o) => o.who === "user"));
+}
 function renderChat() {
   const log = $("chatLog");
-  log.innerHTML = chat.map((o) => {
-    const isUser = o.who === "user";
-    const label = isUser ? "" : "<strong>Jarvis&nbsp;&nbsp;</strong>";
-    let srcHtml = "";
-    if (Array.isArray(o.sources) && o.sources.length > 0) {
-      srcHtml = '<div class="srcs">Fuentes: ' + o.sources.map((s) => '<a href="' + esc(s.url || "") + '" target="_blank" rel="noopener">' + esc(s.title || s.url || "") + "</a>").join(" · ") + "</div>";
-    }
-    return '<div class="msg ' + (isUser ? "user" : "jarvis") + '"><div class="bubble">' + label + esc(o.text) + srcHtml + "</div></div>";
-  }).join("");
-  log.scrollTop = log.scrollHeight;
+  const frag = document.createDocumentFragment();
+  chat.forEach((o) => frag.appendChild(msgNode(o)));
+  log.replaceChildren(frag);
+  updateCompact();
+  scrollToMsg(log.lastElementChild);
 }
-function addChatLine(who, text, sources) {
-  chat.push({ who, text, sources: Array.isArray(sources) ? sources : undefined });
-  if (chat.length > 50) chat = chat.slice(chat.length - 50);
-  saveChat(); renderChat();
+/* Agrega solo el mensaje nuevo, sin volver a dibujar toda la conversación.
+   ai = true marca lo que ya pasó por la IA: solo eso se usa como memoria. */
+function addChatLine(who, text, sources, ai) {
+  const o = { who, text, sources: Array.isArray(sources) ? sources : undefined, ai: ai ? true : undefined };
+  const log = $("chatLog");
+  chat.push(o);
+  while (chat.length > 50) { chat.shift(); if (log.firstElementChild) log.firstElementChild.remove(); }
+  saveChat();
+  const node = msgNode(o);
+  node.classList.add("new");
+  log.appendChild(node);
+  updateCompact();
+  scrollToMsg(node);
+  return o;
+}
+/* Memoria: últimos mensajes con la IA de ESTE perfil. Los recordatorios,
+   notas y pendientes nunca se mandan: esas respuestas son locales. */
+function chatHistory() {
+  return chat.filter((o) => o.ai).slice(-MEMORY_MESSAGES)
+    .map((o) => ({ role: o.who === "user" ? "user" : "model", text: String(o.text).slice(0, 1000) }));
 }
 function refreshItems() {
   const list = $("itemsList");
@@ -497,6 +638,9 @@ function refreshOverdue() {
   const banner = $("banner");
   const now = Date.now();
   const overdue = items.filter((o) => o.kind === "reminder" && !o.done && o.due > 0 && o.due < now);
+  $("badge").hidden = overdue.length === 0;
+  $("badge").textContent = overdue.length;
+  $("badge").setAttribute("aria-label", overdue.length + " vencidos");
   if (overdue.length === 0 || activeTab !== "items" || activeItemsTab !== "reminder") {
     banner.classList.remove("show"); return;
   }
@@ -517,12 +661,18 @@ function refreshTabs() {
   });
   $("pane-chat").classList.toggle("active", activeTab === "chat");
   $("pane-items").classList.toggle("active", activeTab === "items");
-  if (activeTab === "items") refreshItems();
+  $("voiceCard").hidden = $("chips").hidden = activeTab !== "chat";
+  updateCompact();
+  if (activeTab === "items") {
+    $("newItemText").placeholder = { reminder: "Ej. Pagar la luz mañana a las 9", note: "Escriba una nota", task: "Escriba un pendiente" }[activeItemsTab];
+    $("content").scrollTop = 0;
+    refreshItems();
+  } else scrollToMsg($("chatLog").lastElementChild);
   refreshOverdue();
 }
 function updateProfileChip() {
   $("profileLabel").textContent = "¿Quién habla? " + currentProfile.name;
-  $("profileDot").style.background = currentProfile.color || "#FFB347";
+  $("profileDot").style.background = !currentProfile.color || currentProfile.color === "#FFB347" ? "#00D4FF" : currentProfile.color;
 }
 
 /* ---------- perfiles y PIN ---------- */
@@ -541,6 +691,7 @@ function switchToProfile(p) {
   } else doSwitch(p);
 }
 function doSwitch(p) {
+  stopVoice(); removeThinking(); setState("idle");
   currentProfile = p; saveProfiles(); loadItems(); loadChat();
   updateProfileChip(); renderChat(); refreshTabs();
   if (chat.length === 0) addChatLine("jarvis", greeting() + ", " + addressAs() + ". Soy Jarvis, a su servicio.");
@@ -566,6 +717,8 @@ function speak(text) {
     const v = voices.find((x) => x.lang && x.lang.toLowerCase().indexOf("es-mx") === 0)
       || voices.find((x) => x.lang && x.lang.toLowerCase().indexOf("es") === 0);
     if (v) u.voice = v;
+    u.onstart = () => setState("speaking");
+    u.onend = u.onerror = () => { if ($("app").dataset.state === "speaking") setState("idle"); };
     speechSynthesis.speak(u);
   } catch (e) {}
 }
@@ -577,6 +730,15 @@ function speak(text) {
    mientras suena ya se va pidiendo la siguiente. Así la voz arranca
    en 1-2 segundos aunque la respuesta sea larga. */
 let speakToken = 0;
+function stopVoice() {
+  speakToken++;
+  try { if (serverAudio) { serverAudio.pause(); serverAudio = null; } } catch (e) {}
+  try { speechSynthesis.cancel(); } catch (e) {}
+  if ($("app").dataset.state === "speaking") setState("idle");
+}
+function voiceSummary() {
+  $("voiceSummary").textContent = "Voz mexicana formal: " + (speakOn ? "sí, " + ttsRate.toFixed(2) + "x" : "no");
+}
 function cleanForSpeech(text) {
   // La voz no debe leer las fuentes ni las URLs: alargan el audio y
   // suenan mal. Se quita todo desde "Fuentes:" y cualquier enlace.
@@ -584,6 +746,7 @@ function cleanForSpeech(text) {
     .replace(/\n*Fuentes?:[\s\S]*$/i, "")
     .replace(/https?:\/\/\S+/g, " ")
     .replace(/\[[0-9]+\]/g, " ")
+    .replace(/[*_#`]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -602,15 +765,21 @@ function splitSpeechChunks(text) {
   if (cur) chunks.push(cur.trim());
   return chunks;
 }
-async function fetchServerAudio(text, ctrl) {
-  const r = await fetch(SERVER_URL + "/api/tts", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text: text.slice(0, 500) }), signal: ctrl.signal,
-  });
-  if (!r.ok) return null;
-  const blob = await r.blob();
-  if (!blob || blob.size === 0) return null;
-  return URL.createObjectURL(blob);
+async function fetchServerAudio(text) {
+  // Límite de tiempo por frase: antes era uno solo para toda la lectura y
+  // a los 20 segundos Charon se cortaba y seguía la voz del aparato.
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), SERVER_TIMEOUT_MS);
+  try {
+    const r = await fetch(SERVER_URL + "/api/tts", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: text.slice(0, 500) }), signal: ctrl.signal,
+    });
+    if (!r.ok) return null;
+    const blob = await r.blob();
+    if (!blob || blob.size === 0) return null;
+    return URL.createObjectURL(blob);
+  } finally { clearTimeout(timer); }
 }
 function playAudioUrl(url) {
   return new Promise((resolve) => {
@@ -626,42 +795,45 @@ function playAudioUrl(url) {
    arranque rápido), voz del aparato si la nube falla. */
 async function speakReply(text) {
   if (!speakOn || !text) return;
-  const token = ++speakToken;
+  stopVoice();
+  const token = speakToken;
   const chunks = splitSpeechChunks(text);
   if (!chunks.length) return;
   try { speechSynthesis.cancel(); } catch (e) {}
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), SERVER_TIMEOUT_MS);
   try {
     // Primera frase: pedirla y sonarla en cuanto llegue.
-    let nextUrlPromise = fetchServerAudio(chunks[0], ctrl).catch(() => null);
+    let nextUrlPromise = fetchServerAudio(chunks[0]).catch(() => null);
     for (let i = 0; i < chunks.length; i++) {
       if (token !== speakToken) return; // llegó otra respuesta, cancelar
       const url = await nextUrlPromise;
+      if (token !== speakToken) { if (url) URL.revokeObjectURL(url); return; }
       if (!url) { // la nube falló: leer el resto con la voz del aparato
         speak(chunks.slice(i).join(" "));
         return;
       }
       // Mientras suena esta frase, ir pidiendo la siguiente.
       if (i + 1 < chunks.length) {
-        nextUrlPromise = fetchServerAudio(chunks[i + 1], ctrl).catch(() => null);
+        nextUrlPromise = fetchServerAudio(chunks[i + 1]).catch(() => null);
       }
+      setState("speaking");
       await playAudioUrl(url);
       URL.revokeObjectURL(url);
       if (token !== speakToken) return;
     }
   } catch (e) {
     if (token === speakToken) speak(cleanForSpeech(text));
-  } finally { clearTimeout(timer); }
+  } finally {
+    if (token === speakToken && $("app").dataset.state === "speaking" && !("speechSynthesis" in window && speechSynthesis.speaking)) setState("idle");
+  }
 }
 /* ---------- chat con el servidor, con respaldo local ---------- */
-async function serverChat(text) {
+async function serverChat(text, history) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), SERVER_TIMEOUT_MS);
   try {
     const r = await fetch(SERVER_URL + "/api/chat", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, profileName: currentProfile ? currentProfile.name : "Luis", addressAs: addressAs() }),
+      body: JSON.stringify({ text, profileName: currentProfile ? currentProfile.name : "Luis", addressAs: addressAs(), history }),
       signal: ctrl.signal,
     });
     if (!r.ok) throw new Error("HTTP " + r.status);
@@ -684,35 +856,44 @@ function isLocalCommand(text) {
     || low.indexOf("quien habla") >= 0 || low.indexOf("quien eres") >= 0 || low.indexOf("cambiar de perfil") >= 0
     || low.indexOf("gmvykon") >= 0 || low.indexOf("sany") >= 0 || low.indexOf("almac") >= 0 || low.indexOf("refacci") >= 0 || low.indexOf("trabajo") >= 0;
 }
-/* "Jarvis está pensando..." inmediato, para que no parezca que no responde. */
+/* Indicador de "pensando" inmediato, para que no parezca que no responde. */
 function showThinking() {
   removeThinking();
   const log = $("chatLog");
   const d = document.createElement("div");
   d.className = "msg jarvis thinking"; d.id = "thinkingMsg";
-  d.innerHTML = '<div class="bubble">Jarvis está pensando<span class="dots">…</span></div>';
+  d.innerHTML = '<div class="bubble"><span class="who">JARVIS</span><span class="dots" role="img" aria-label="Jarvis está pensando"><i></i><i></i><i></i></span></div>';
   log.appendChild(d);
-  log.scrollTop = log.scrollHeight;
+  setState("thinking");
+  scrollToMsg(d);
 }
 function removeThinking() { const e = $("thinkingMsg"); if (e) e.remove(); }
 async function handleUserText(text) {
-  addChatLine("user", text);
+  stopVoice();
+  const history = chatHistory();
+  const asked = addChatLine("user", text);
   if (isLocalCommand(text)) {
     const reply = respond(text);
     addChatLine("jarvis", reply);
     speak(reply);
     return;
   }
+  const who = profileId();
   showThinking();
-  try {
-    const data = await serverChat(text);
-    removeThinking();
-    addChatLine("jarvis", data.reply, data.sources);
+  let data = null;
+  try { data = await serverChat(text, history); } catch (e) {}
+  removeThinking();
+  serverUp = Boolean(data);
+  setState("idle");
+  // Si cambió de perfil mientras esperaba, la respuesta no se mezcla con otra persona.
+  if (who !== profileId()) return;
+  if (data) {
+    asked.ai = true;
+    addChatLine("jarvis", data.reply, data.sources, true);
     // El texto se muestra YA, sin esperar al audio: la voz se pide en
     // segundo plano y suena cuando esté lista.
     speakReply(data.reply).catch(() => {});
-  } catch (e) {
-    removeThinking();
+  } else {
     const reply = respond(text);
     addChatLine("jarvis", reply + "\n\n(Servidor no disponible, respondo en local)");
     speak(reply);
@@ -730,13 +911,14 @@ function toggleListening() {
       }
       if (finalText) handleUserText(finalText.trim());
     };
-    recog.onend = () => { listening = false; $("btnMic").textContent = "🎤"; $("btnMic").classList.remove("mic-on"); };
-    recog.onerror = () => { listening = false; $("btnMic").textContent = "🎤"; $("btnMic").classList.remove("mic-on"); };
+    recog.onend = () => { listening = false; $("btnMic").classList.remove("mic-on"); if ($("app").dataset.state === "listening") setState("idle"); };
+    recog.onerror = () => { listening = false; $("btnMic").classList.remove("mic-on"); if ($("app").dataset.state === "listening") setState("idle"); };
   }
   if (listening) { try { recog.stop(); } catch (e) {} return; }
   try {
+    stopVoice();
     recog.start(); listening = true;
-    $("btnMic").textContent = "■"; $("btnMic").classList.add("mic-on");
+    setState("listening"); $("btnMic").classList.add("mic-on");
   } catch (e) { alert("No se pudo iniciar el micrófono."); }
 }
 
@@ -747,6 +929,7 @@ function init() {
   $("btnVoiceToggle").textContent = speakOn ? "Voz: sí" : "Voz: no";
   $("rateLabel").textContent = "Velocidad: " + ttsRate.toFixed(2) + "x";
   $("rateRange").value = Math.round(ttsRate * 100);
+  voiceSummary();
   if (!SR) $("voiceSupport").textContent = "Este navegador no tiene reconocimiento de voz por micrófono; la escritura y la voz de Jarvis sí funcionan.";
   if (!("speechSynthesis" in window)) $("voiceSupport").textContent = "Este navegador no tiene voz de lectura; el chat por texto sí funciona.";
 
@@ -772,11 +955,14 @@ function init() {
   $("btnVoiceToggle").addEventListener("click", () => {
     speakOn = !speakOn; store("speak_on", speakOn);
     $("btnVoiceToggle").textContent = speakOn ? "Voz: sí" : "Voz: no";
-    if (!speakOn) { try { speechSynthesis.cancel(); } catch (e) {} }
+    if (!speakOn) stopVoice();
+    voiceSummary();
   });
   $("rateRange").addEventListener("input", (e) => {
     ttsRate = Number(e.target.value) / 100;
     $("rateLabel").textContent = "Velocidad: " + ttsRate.toFixed(2) + "x";
+    if (serverAudio) serverAudio.playbackRate = ttsRate;
+    voiceSummary();
     store("tts_rate", ttsRate);
   });
   $("btnAddItem").addEventListener("click", () => {
@@ -850,6 +1036,7 @@ function init() {
   refreshTabs();
   if (chat.length === 0) addChatLine("jarvis", greeting() + ", " + addressAs() + ". Soy Jarvis, a su servicio. ¿En qué puedo ayudarle hoy?");
   checkPinGate();
+  checkServer();
   setInterval(refreshOverdue, 30000);
   if ("speechSynthesis" in window) speechSynthesis.getVoices();
 }
