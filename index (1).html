@@ -1,0 +1,1046 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#050A14">
+<title>Jarvis — Asistente personal</title>
+<style>
+  :root { --bg:#050A14; --cy:#00D4FF; --cy2:#7FE7FF; --ink:#E8F7FF; --mut:#9FC3D8;
+    --panel:#0A1B2D; --line:#1B4A63;
+    --hud: "Roboto Condensed", sans-serif-condensed, "Arial Narrow", system-ui, sans-serif; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body { background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  /* Fondo HUD: capa fija y estática, se pinta una sola vez */
+  body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(90% 46% at 50% 0%, rgba(0,212,255,.17), rgba(0,212,255,0) 70%),
+      linear-gradient(rgba(0,212,255,.04) 1px, transparent 1px) 0 0 / 100% 36px,
+      linear-gradient(90deg, rgba(0,212,255,.04) 1px, transparent 1px) 50% 0 / 36px 100%; }
+  button { font: inherit; }
+  :focus-visible { outline: 2px solid var(--cy2); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  .app { max-width: 620px; margin: 0 auto; height: 100vh; height: 100dvh;
+    padding: calc(8px + env(safe-area-inset-top)) 14px calc(10px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; }
+
+  /* Encabezado: grande al inicio, compacto al conversar */
+  .head { display: flex; flex-direction: column; align-items: center; flex: none; padding: 6px 0 12px; }
+  .head-txt { text-align: center; }
+  h1.title { font-family: var(--hud); color: var(--cy); font-size: 30px; line-height: 1.1; font-weight: 700;
+    letter-spacing: .38em; margin: 10px -.38em 4px 0; text-shadow: 0 0 18px rgba(0,212,255,.45); }
+  .subtitle { color: var(--mut); font-size: 13px; margin: 0; }
+  .status { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 13px; color: var(--cy2); }
+  .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .status.local { color: #FFC9C9; }
+  .compact .head { flex-direction: row; gap: 12px; padding: 0 0 8px; }
+  .compact .head-txt { text-align: left; }
+  .compact h1.title { font-size: 20px; margin: 0; }
+  .compact .subtitle { display: none; }
+  .compact .status { margin: 2px 0 0; }
+
+  /* Reactor: cada anillo es su propia capa; solo se animan transform y
+     opacity, así que lo mueve la GPU sin repintar la página. */
+  .reactor { position: relative; width: 156px; height: 156px; flex: none; }
+  .compact .reactor { width: 52px; height: 52px; }
+  .reactor > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .halo { inset: -22%; width: 144%; height: 144%; border-radius: 50%; opacity: .5;
+    background: radial-gradient(circle, rgba(0,212,255,.5), rgba(0,212,255,0) 66%);
+    animation: breathe 4.5s ease-in-out infinite; will-change: transform, opacity; }
+  .r1, .r2, .r3 { will-change: transform; }
+  .r1 { animation: spin 18s linear infinite; }
+  .r2 { animation: spin 26s linear infinite reverse; }
+  .r3 { animation: spin 60s linear infinite; }
+  .core { will-change: transform; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes breathe { 50% { transform: scale(1.1); opacity: .85; } }
+  @keyframes talk { 0%,100% { transform: scale(1); } 30% { transform: scale(1.12); } 60% { transform: scale(.96); } 80% { transform: scale(1.07); } }
+  [data-state="thinking"] .r1 { animation-duration: 1.6s; }
+  [data-state="thinking"] .r2 { animation-duration: 2.6s; }
+  [data-state="thinking"] .halo { animation-duration: 1.2s; }
+  [data-state="speaking"] .core { animation: talk .9s ease-in-out infinite; }
+  [data-state="speaking"] .halo { animation-duration: .9s; }
+  [data-state="listening"] .halo { animation-duration: 1.4s; }
+  [data-state="listening"] .r1 { animation-duration: 6s; }
+
+  /* Perfil */
+  .prof-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex: none; }
+  .prof-chip { flex: 1 1 auto; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prof-chip .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 8px 0 2px; }
+
+  /* Pestañas */
+  .tabs { display: flex; flex: none; border-bottom: 1px solid var(--line); }
+  .tab { position: relative; flex: 1 1 auto; min-height: 44px; padding: 0 6px; font-size: 14px; white-space: nowrap;
+    cursor: pointer; border: 0; background: none; color: var(--mut); }
+  .tab::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px; background: var(--cy);
+    box-shadow: 0 0 10px var(--cy); transform: scaleX(0); transition: transform .2s ease-out; }
+  .tab.active { color: var(--cy); font-weight: 600; }
+  .tab.active::after { transform: none; }
+  .badge { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; background: #B3202F;
+    color: #fff; font-size: 12px; line-height: 18px; font-weight: 700; }
+
+  /* Aviso de vencidos */
+  .banner { display: none; flex: none; background: #6E1220; border: 1px solid #FF6B6B; border-radius: 10px;
+    padding: 12px; margin-top: 10px; max-height: 40%; overflow-y: auto; }
+  .banner.show { display: block; }
+  .banner h3 { margin: 0 0 6px; font-size: 16px; }
+  .banner .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 14px; }
+  .banner .row span { flex: 1 1 auto; }
+  .banner button { background: #fff; color: #3A0710; border: 0; border-radius: 8px; min-height: 36px;
+    padding: 0 12px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .banner .note { font-size: 12px; margin: 6px 0 0; }
+
+  /* Voz: plegable, con todos los controles */
+  .voice-card { flex: none; border-bottom: 1px solid var(--line); }
+  .voice-card summary { display: flex; align-items: center; justify-content: space-between; min-height: 42px; padding: 0 4px;
+    cursor: pointer; font-size: 13px; color: var(--cy2); list-style: none; }
+  .voice-card summary::-webkit-details-marker { display: none; }
+  .voice-card summary svg { transition: transform .2s; }
+  .voice-card[open] summary svg { transform: rotate(180deg); }
+  .voice-body { padding: 2px 4px 12px; }
+  .voice-row { display: flex; gap: 8px; }
+  .voice-row .btn { flex: 1 1 0; }
+  .rate-label { font-size: 13px; margin: 12px 0 0; font-variant-numeric: tabular-nums; }
+  input[type="range"] { width: 100%; height: 32px; margin: 0; accent-color: var(--cy); }
+  .voice-unsupported { color: var(--mut); font-size: 13px; margin: 4px 0 0; }
+  .voice-unsupported:empty { display: none; }
+
+  /* Contenido: lo único que se desplaza */
+  .content { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; position: relative;
+    padding: 12px 2px 16px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  .pane { display: none; }
+  .pane.active { display: block; }
+  .warn, .hint, .foot { color: var(--mut); font-size: 13px; line-height: 1.5; margin: 0 0 8px; }
+
+  /* Conversación */
+  .msg { display: flex; margin: 0 0 18px; contain: layout style; }
+  .msg.user { justify-content: flex-end; }
+  .msg.new { animation: enter .24s ease-out; }
+  @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
+  .bubble { font-size: 16px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.jarvis .bubble { width: 100%; }
+  .msg.user .bubble { max-width: 84%; padding: 9px 14px; border-radius: 16px 16px 4px 16px;
+    background: #0D3B57; border: 1px solid #1F7FA3; }
+  .who { display: block; font-family: var(--hud); font-size: 13px; font-weight: 700; letter-spacing: .14em; color: var(--cy); }
+  .srcs { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 13px; color: var(--mut); white-space: normal; }
+  .srcs a { color: var(--cy2); text-underline-offset: 3px; }
+  .dots i { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--cy);
+    animation: blink 1.1s infinite; }
+  .dots i:nth-child(2) { animation-delay: .18s; } .dots i:nth-child(3) { animation-delay: .36s; }
+  @keyframes blink { 0%,100% { opacity: .2; } 40% { opacity: 1; } }
+
+  /* Sugerencias */
+  .chips { display: flex; flex: none; gap: 8px; overflow-x: auto; padding: 8px 2px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; min-height: 36px; background: var(--panel); color: var(--cy2); border: 1px solid var(--line);
+    border-radius: 18px; padding: 0 14px; font-size: 13px; cursor: pointer; }
+
+  /* Listas */
+  .add-row { display: flex; gap: 8px; margin-bottom: 10px; }
+  .add-row input { flex: 1 1 auto; min-width: 0; }
+  .item-row { display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); padding: 10px 2px; }
+  .item-row .txt { flex: 1 1 auto; font-size: 16px; min-width: 0; overflow-wrap: anywhere; }
+  .item-row .txt small { display: block; color: var(--mut); font-size: 13px; margin-top: 2px; }
+  .item-row.done .txt { color: var(--mut); text-decoration: line-through; }
+  .empty { color: var(--mut); font-size: 15px; padding: 18px 2px; margin: 0; }
+
+  /* Botones y campos */
+  .btn { background: var(--cy); color: #04121F; border: 0; border-radius: 10px; min-height: 42px; padding: 0 14px;
+    font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn.ghost { background: transparent; color: var(--cy2); border: 1px solid var(--line); }
+  .btn.small { min-height: 38px; font-size: 13px; padding: 0 12px; }
+  .btn:active, .chip:active { transform: scale(.97); }
+  input[type="text"], input[type="password"] { background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 10px; min-height: 44px; padding: 0 12px; font-size: 16px; }
+  input::placeholder { color: var(--mut); opacity: 1; }
+
+  /* Barra para escribir */
+  .bottom { display: flex; flex: none; gap: 6px; align-items: center; background: var(--panel); margin-top: 4px;
+    border: 1px solid #24708F; border-radius: 26px; padding: 4px; }
+  .bottom:focus-within { border-color: var(--cy); box-shadow: 0 0 0 3px rgba(0,212,255,.16); }
+  .bottom input[type="text"] { flex: 1 1 auto; min-width: 0; background: transparent; border: 0; padding: 0 6px 0 14px; outline: none; }
+  .round { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
+  .mic-on { background: #FF6B6B !important; color: #2A0509 !important; }
+
+  /* Ventanas */
+  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(2,6,12,.82); align-items: center; justify-content: center;
+    padding: 16px; z-index: 10; }
+  #modalPin { background: var(--bg); }
+  .modal-bg.show { display: flex; }
+  .modal { background: var(--panel); border: 1px solid #24708F; border-radius: 16px; padding: 20px; width: 100%; max-width: 420px;
+    max-height: 100%; overflow-y: auto; animation: enter .2s ease-out; }
+  .modal h2 { margin: 0 0 12px; color: var(--cy); font-size: 19px; }
+  .modal p { font-size: 14px; color: var(--mut); margin: 0 0 12px; }
+  .modal input { width: 100%; margin-bottom: 10px; background: var(--bg) !important; }
+  .modal .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+  .modal .list-btn { display: block; width: 100%; min-height: 48px; text-align: left; margin-bottom: 8px; background: var(--bg);
+    color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 0 14px; font-size: 16px; cursor: pointer; }
+  .modal p.error { color: #FF9C9C; font-size: 14px; min-height: 20px; margin: 0 0 4px; }
+  .swatches { display: flex; gap: 10px; margin: 4px 0 10px; }
+  .swatch { width: 36px; height: 36px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
+  .swatch.sel { border-color: #fff; }
+
+  /* Pantallas bajas (teclado abierto u horizontal) */
+  @media (max-height: 520px) {
+    .prof-bar, .voice-card:not([open]), .chips { display: none; }
+    .reactor, .compact .reactor { width: 40px; height: 40px; }
+    .head { flex-direction: row; gap: 12px; padding: 0 0 4px; }
+    .head-txt { text-align: left; } .subtitle { display: none; }
+    h1.title { font-size: 18px; margin: 0; } .status { margin: 0; }
+  }
+  @media (max-width: 380px) { .tab { font-size: 13px; padding: 0 3px; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app" id="app" data-state="idle">
+  <header class="head">
+    <div class="reactor" aria-hidden="true">
+      <div class="halo"></div>
+      <svg class="r3" viewBox="0 0 108 108"><g fill="none">
+        <circle cx="54" cy="54" r="52.5" stroke="#00D4FF" opacity=".55"/>
+        <circle cx="54" cy="54" r="48.5" stroke="#7FE7FF" stroke-width="3.5" stroke-dasharray=".9 4.18" opacity=".7"/></g></svg>
+      <svg class="r1" viewBox="0 0 108 108"><g fill="none" stroke-width="5">
+        <circle cx="54" cy="54" r="41" stroke="#00D4FF" stroke-dasharray="66 19.87"/>
+        <circle cx="54" cy="54" r="36" stroke="#33CFFF" stroke-width="1" opacity=".6"/></g></svg>
+      <svg class="r2" viewBox="0 0 108 108"><g fill="none">
+        <circle cx="54" cy="54" r="30" stroke="#7FE7FF" stroke-width="6" stroke-dasharray="13.85 5" opacity=".55"/>
+        <circle cx="54" cy="54" r="24.5" stroke="#00D4FF" stroke-width="1.5"/></g></svg>
+      <svg class="core" viewBox="0 0 108 108">
+        <defs><radialGradient id="coreGlow"><stop offset="0" stop-color="#fff"/><stop offset=".42" stop-color="#C9F6FF"/>
+          <stop offset=".7" stop-color="#00D4FF" stop-opacity=".75"/><stop offset="1" stop-color="#00D4FF" stop-opacity="0"/></radialGradient></defs>
+        <circle cx="54" cy="54" r="24" fill="url(#coreGlow)"/></svg>
+    </div>
+    <div class="head-txt">
+      <h1 class="title">JARVIS</h1>
+      <p class="subtitle">Asistente personal para la vida cotidiana</p>
+      <p class="status" id="status" role="status">Conectando</p>
+    </div>
+  </header>
+
+  <div class="prof-bar">
+    <div class="prof-chip" id="profileChip"><span class="dot" id="profileDot"></span><span id="profileLabel">¿Quién habla? Luis</span></div>
+    <button class="btn ghost small" id="btnSwitch" type="button">Cambiar</button>
+    <button class="btn ghost small" id="btnAddPerson" type="button">+ Persona</button>
+  </div>
+
+  <nav class="tabs" aria-label="Secciones">
+    <button class="tab active" data-tab="chat" type="button">Chat</button>
+    <button class="tab" data-tab="reminder" type="button">Recordatorios<span class="badge" id="badge" hidden></span></button>
+    <button class="tab" data-tab="note" type="button">Notas</button>
+    <button class="tab" data-tab="task" type="button">Pendientes</button>
+  </nav>
+
+  <div class="banner" id="banner">
+    <h3 id="bannerTitle">⚠ Recordatorios vencidos</h3>
+    <div id="bannerList"></div>
+    <p class="note">Aviso: los recordatorios no suenan como alarma con la página cerrada.</p>
+  </div>
+
+  <details class="voice-card" id="voiceCard">
+    <summary><span id="voiceSummary">Voz mexicana formal</span>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+    <div class="voice-body">
+      <div class="voice-row">
+        <button class="btn" id="btnTestVoice" type="button">Probar la voz</button>
+        <button class="btn ghost" id="btnVoiceToggle" type="button">Voz: sí</button>
+      </div>
+      <p class="rate-label" id="rateLabel">Velocidad: 1.12x</p>
+      <input type="range" id="rateRange" min="80" max="140" value="112" step="1" aria-label="Velocidad de la voz">
+      <p class="voice-unsupported" id="voiceSupport"></p>
+    </div>
+  </details>
+
+  <main class="content" id="content">
+    <div class="pane active" id="pane-chat">
+      <div id="chatLog"></div>
+      <div id="intro">
+        <p class="hint">Pruebe: «Recuérdame comprar leche mañana a las 9», «Anota que el cumpleaños es el 5 de mayo», «Mis pendientes», «¿Qué hora es?»</p>
+        <p class="warn">Solo uso personal. Sin temas de trabajo. Los recordatorios no suenan como alarma con la página cerrada.</p>
+        <p class="foot">Jarvis no identifica voces: el perfil se elige a mano. PIN opcional por perfil. Sus recordatorios, notas y pendientes se guardan solo en este aparato y navegador; lo que le pregunta a la IA pasa por el servidor.</p>
+      </div>
+    </div>
+    <div class="pane" id="pane-items">
+      <div class="add-row">
+        <input type="text" id="newItemText" placeholder="Escriba un recordatorio" aria-label="Nuevo elemento" autocomplete="off">
+        <button class="btn" id="btnAddItem" type="button">Agregar</button>
+      </div>
+      <div id="itemsList"></div>
+    </div>
+  </main>
+
+  <div class="chips" id="chips">
+    <button class="chip" type="button" data-q="¿Qué clima hace hoy?">¿Qué clima hace hoy?</button>
+    <button class="chip" type="button" data-q="Mis pendientes">Mis pendientes</button>
+    <button class="chip" type="button" data-q="Recuérdame comprar leche mañana a las 9">Recuérdame comprar leche mañana a las 9</button>
+  </div>
+  <div class="bottom">
+    <input type="text" id="inputText" placeholder="Escribirle a Jarvis" aria-label="Escribirle a Jarvis" autocomplete="off" enterkeyhint="send">
+    <button class="btn ghost round" id="btnMic" type="button" aria-label="Hablar por micrófono">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <button class="btn round" id="btnSend" type="button" aria-label="Enviar">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+  </div>
+</div>
+
+<!-- Modal: elegir perfil -->
+<div class="modal-bg" id="modalPicker">
+  <div class="modal" role="dialog" aria-label="¿Quién habla?">
+    <h2>¿Quién habla?</h2>
+    <div id="pickerList"></div>
+    <div class="actions"><button class="btn ghost" id="btnPickerCancel" type="button">Cancelar</button></div>
+  </div>
+</div>
+
+<!-- Modal: agregar persona -->
+<div class="modal-bg" id="modalAdd">
+  <div class="modal" role="dialog" aria-label="Agregar persona">
+    <h2>Agregar persona</h2>
+    <input type="text" id="addName" placeholder="Nombre, por ejemplo Rocío" maxlength="40">
+    <input type="text" id="addAddress" placeholder="Cómo debe llamarle Jarvis, por ejemplo señora Rocío" maxlength="60">
+    <input type="password" id="addPin" placeholder="PIN opcional de 4 dígitos (vacío = sin PIN)" maxlength="4" inputmode="numeric">
+    <div class="swatches" id="addSwatches"></div>
+    <p class="error" id="addError"></p>
+    <div class="actions">
+      <button class="btn ghost" id="btnAddCancel" type="button">Cancelar</button>
+      <button class="btn" id="btnAddSave" type="button">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: PIN -->
+<div class="modal-bg" id="modalPin">
+  <div class="modal" role="dialog" aria-label="Perfil protegido">
+    <h2 id="pinTitle">Perfil protegido</h2>
+    <p>Este perfil tiene PIN. Sin el PIN correcto no se muestran sus datos.</p>
+    <input type="password" id="pinInput" placeholder="PIN de 4 dígitos" maxlength="4" inputmode="numeric">
+    <p class="error" id="pinError"></p>
+    <div class="actions">
+      <button class="btn ghost" id="btnPinChange" type="button">Cambiar de perfil</button>
+      <button class="btn" id="btnPinUnlock" type="button">Desbloquear</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* Jarvis web — versión estática para GitHub Pages. Los datos (perfiles,
+   recordatorios, notas, pendientes, conversación) se guardan en
+   localStorage de este navegador. El CHAT y la VOZ usan además el servidor
+   de IA de Luis cuando está disponible (ver SERVER_URL): POST /api/chat
+   (Gemini con búsqueda web) y POST /api/tts (voz de nube Charon, es-MX).
+   Si el servidor no responde, la app responde en local como antes, con la
+   voz del aparato, y lo avisa discretamente en el chat. */
+
+const SERVER_URL = "https://jarvis-server-production-4bd56271.up.railway.app";
+const SERVER_TIMEOUT_MS = 20000; // por petición: cada frase de voz tiene su propio límite
+const MEMORY_MESSAGES = 12;      // mensajes anteriores que Jarvis toma en cuenta
+const MX_TZ = "America/Mexico_City";
+const P = "jarvis-web-";
+const COLORS = ["#E8A317", "#4CAF50", "#2196F3", "#E91E63", "#9C27B0", "#00BCD4"];
+const $ = (id) => document.getElementById(id);
+
+function store(k, v) { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) {} }
+function load(k, d) { try { const raw = localStorage.getItem(P + k); return raw === null ? d : JSON.parse(raw); } catch (e) { return d; } }
+
+let profiles = load("profiles", null);
+let currentProfile = null;
+const unlocked = new Set();
+let items = [];
+let chat = [];
+let activeTab = "chat";       // "chat" | "items"
+let activeItemsTab = "reminder"; // "reminder" | "note" | "task"
+let speakOn = load("speak_on", true);
+let ttsRate = load("tts_rate", 1.12);
+let pendingPinProfile = null; // profile awaiting PIN
+let pinOnOk = null;
+let addColor = COLORS[0];
+
+function findProfile(id) { return profiles.find((p) => p.id === id) || null; }
+function profileId() { return currentProfile ? currentProfile.id : "luis"; }
+function addressAs() { return currentProfile ? (currentProfile.addressAs || currentProfile.name) : "señor Alvarado"; }
+
+function ensureDefaultProfile() {
+  if (!Array.isArray(profiles) || profiles.length === 0) {
+    profiles = [{ id: "luis", name: "Luis", addressAs: "señor Alvarado", color: "#FFB347", pin: "" }];
+    store("profiles", profiles);
+    store("current_profile", "luis");
+  }
+  const cur = load("current_profile", "luis");
+  currentProfile = findProfile(cur) || profiles[0];
+}
+function saveProfiles() { store("profiles", profiles); store("current_profile", profileId()); }
+function loadItems() { items = load("items_" + profileId(), []); }
+function saveItems() { store("items_" + profileId(), items); }
+function loadChat() {
+  chat = load("chat_" + profileId(), []);
+  if (chat.length > 50) chat = chat.slice(chat.length - 50);
+}
+function saveChat() { store("chat_" + profileId(), chat); }
+
+function addItem(kind, text, due) {
+  items.push({ id: "i" + Date.now() + "_" + items.length, kind, text, due: due || 0, done: false, created: Date.now() });
+  saveItems();
+}
+function greeting() {
+  const h = Number(new Intl.DateTimeFormat("es-MX", { timeZone: MX_TZ, hour: "numeric", hour12: false }).format(new Date()));
+  if (h >= 6 && h < 12) return "Buenos días";
+  if (h >= 12 && h < 19) return "Buenas tardes";
+  return "Buenas noches";
+}
+function fmtDateTime(ms) {
+  return new Intl.DateTimeFormat("es-MX", { timeZone: MX_TZ, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(new Date(ms));
+}
+function fmtTime(ms) {
+  return new Intl.DateTimeFormat("es-MX", { timeZone: MX_TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ms));
+}
+function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+/* Entrada tolerante: Luis no tiene que escribirlo todo exacto. Se normaliza
+   (minúsculas, sin acentos, sin signos) antes de comparar comandos, y se
+   aceptan sinónimos: recuerdame/recordar, anota/anotar/nota/apunta,
+   pendientes/notas/recordatorios, hora/fecha, quién habla/quién eres. */
+function norm(s) {
+  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/* ---------- recordatorios: parseo de fecha/hora en español ---------- */
+/* norm() quita los dos puntos: "9:30" se pasa a "9h30" para no perder los minutos. */
+function normTime(s) { return norm(String(s || "").replace(/(\d{1,2}):(\d{2})/g, "$1h$2")); }
+function parseReminderDue(raw) {
+  const low = normTime(raw);
+  let hour = -1, minute = 0;
+  const m = low.match(/a las\s+(\d{1,2})(?:h(\d{2}))?\s*(de la (manana|tarde|noche)|am|pm)?/);
+  if (m) {
+    hour = parseInt(m[1], 10);
+    if (m[2] != null) minute = parseInt(m[2], 10);
+    const mod = m[3] || "";
+    if ((mod.indexOf("noche") >= 0 || mod.indexOf("pm") >= 0) && hour < 12) hour += 12;
+    if (mod.indexOf("tarde") >= 0 && hour < 12) hour += 12;
+    if (mod.indexOf("manana") >= 0 && hour === 12) hour = 0;
+  }
+  const c = new Date(); c.setSeconds(0, 0);
+  let dateFound = false;
+  if (low.indexOf("pasado manana") >= 0) { c.setDate(c.getDate() + 2); dateFound = true; }
+  else if (low.indexOf("manana") >= 0) { c.setDate(c.getDate() + 1); dateFound = true; }
+  else if (low.indexOf("hoy") >= 0) { dateFound = true; }
+  else {
+    const days = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"];
+    for (let i = 0; i < days.length; i++) {
+      if (low.indexOf(days[i]) >= 0) {
+        let add = (i - c.getDay() + 7) % 7;
+        if (add === 0) add = 7;
+        c.setDate(c.getDate() + add);
+        dateFound = true;
+        break;
+      }
+    }
+  }
+  if (hour < 0) return 0;
+  c.setHours(hour, minute, 0, 0);
+  if (!dateFound && c.getTime() <= Date.now()) c.setDate(c.getDate() + 1);
+  return c.getTime();
+}
+function cleanReminderText(body) {
+  let s = normTime(body);
+  s = s.replace(/\bpasado manana\b/g, "").replace(/\bmanana\b/g, "").replace(/\bhoy\b/g, "");
+  s = s.replace(/\ba las\s+\d{1,2}(h\d{2})?\s*(de la (manana|tarde|noche)|am|pm)?/g, "");
+  s = s.replace(/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/g, "");
+  s = s.replace(/\bpor favor\b/g, "").replace(/\s+/g, " ").trim();
+  if (s.length > 0) s = s.charAt(0).toUpperCase() + s.slice(1);
+  return s;
+}
+
+/* ---------- respuestas locales, solo vida cotidiana ---------- */
+function listPending() {
+  const open = items.filter((o) => !o.done);
+  if (open.length === 0) return "No tiene pendientes, " + addressAs() + ". Todo al corriente.";
+  return "Sus pendientes, " + addressAs() + ":\n" + open.map((o) => "• " + o.text + (o.due > 0 ? " — " + fmtDateTime(o.due) : "")).join("\n");
+}
+function listByKind(kind, label) {
+  const open = items.filter((o) => o.kind === kind && !o.done);
+  if (open.length === 0) return "No tiene " + label + " pendientes, " + addressAs() + ".";
+  return "Sus " + label + ", " + addressAs() + ":\n" + open.map((o) => "• " + o.text + (o.due > 0 ? " — " + fmtDateTime(o.due) : "")).join("\n");
+}
+function respond(raw) {
+  const text = raw.trim();
+  const low = norm(text); // sin acentos ni mayúsculas: "que hora", "recuerdame", etc.
+  if (low.indexOf("gmvykon") >= 0 || low.indexOf("sany") >= 0 || low.indexOf("almac") >= 0 || low.indexOf("refacci") >= 0 || low.indexOf("trabajo") >= 0) {
+    return "Disculpe, " + addressAs() + ", este Jarvis es solo para su vida personal y cotidiana. No le ayudo con temas de trabajo.";
+  }
+  if (low.indexOf("que hora") >= 0 || low.indexOf("hora es") >= 0 || low === "hora" || low.indexOf("que horas son") >= 0) {
+    return "Son las " + fmtTime(Date.now()) + ", " + addressAs() + ".";
+  }
+  if (low.indexOf("que dia") >= 0 || low.indexOf("que fecha") >= 0 || low === "fecha" || low === "dia") {
+    return "Hoy es " + new Intl.DateTimeFormat("es-MX", { timeZone: MX_TZ, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()) + ", " + addressAs() + ".";
+  }
+  if (low.indexOf("clima") >= 0 || (low.indexOf("tiempo") >= 0 && low.indexOf("hace") >= 0)) {
+    return "En esta versión web sin servidor no puedo consultar el clima, " + addressAs() + ". No quiero inventar un pronóstico. Si tiene internet, puede consultarlo en su navegador.";
+  }
+  if (low.indexOf("pendiente") >= 0 && low.indexOf("agrega") < 0 && low.indexOf("nueva tarea") < 0) return listPending();
+  if (low.indexOf("recordatorio") >= 0) return listByKind("reminder", "recordatorios");
+  if (low.indexOf("nota") >= 0 && low.indexOf("anota") < 0) return listByKind("note", "notas");
+  if (/^(recuerdame|recordar|recuerda)\b/.test(low)) {
+    const body = text.replace(/^recu[ée]rdame( que)?/i, "").replace(/^recordar( que)?/i, "").replace(/^recuerda( que)?/i, "").trim();
+    const due = parseReminderDue(text);
+    let clean = cleanReminderText(body);
+    if (clean.length === 0) clean = body;
+    addItem("reminder", clean, due);
+    refreshItems(); refreshOverdue();
+    if (due > 0) return "Anotado, " + addressAs() + ": " + clean + ", para el " + fmtDateTime(due) + ". Lo verá en Recordatorios.";
+    return "Anotado, " + addressAs() + ": " + clean + ". Quedó como pendiente sin hora; puede ponerle fecha en Recordatorios.";
+  }
+  if (/^(anota|anotar|nota|apunta|apuntar)\b/.test(low)) {
+    const body = text.replace(/^(anota|anotar|nota|apunta|apuntar)( que)?/i, "").trim();
+    addItem("note", body, 0); refreshItems();
+    return "Anotado, " + addressAs() + ": " + body + ".";
+  }
+  if (/^(nueva tarea|nuevo pendiente|agrega pendiente|agregar pendiente|agrega una tarea)\b/.test(low)) {
+    const body = text.replace(/^(nueva tarea|nuevo pendiente|agrega pendiente|agregar pendiente|agrega una tarea)[: ]*/i, "").trim();
+    addItem("task", body, 0); refreshItems();
+    return "Pendiente agregado, " + addressAs() + ": " + body + ".";
+  }
+  if (low.indexOf("quien habla") >= 0 || low.indexOf("cambiar de perfil") >= 0) {
+    return "Ahora está hablando con el perfil de " + currentProfile.name + ", " + addressAs() + ". Para cambiar, toque Cambiar junto a «¿Quién habla?». Jarvis no identifica voces: el perfil se elige a mano.";
+  }
+  if (low.indexOf("ayuda") >= 0 || low.indexOf("que puedes") >= 0) {
+    return "Puedo ayudarle en su día a día, " + addressAs() + ": recuérdeme algo («Recuérdame comprar leche mañana a las 9»), anote una nota («Anota que el cumpleaños es el 5 de mayo»), pregúnteme la hora o el día, o pídame «Mis pendientes».";
+  }
+  if (low.indexOf("hola") >= 0 || low.indexOf("buenos dias") >= 0 || low.indexOf("buenas tardes") >= 0 || low.indexOf("buenas noches") >= 0) {
+    return greeting() + ", " + addressAs() + ". ¿En qué puedo servirle hoy?";
+  }
+  if (low.indexOf("gracias") >= 0) return "A sus órdenes, " + addressAs() + ".";
+  if (low.indexOf("quien eres") >= 0) {
+    return "Soy Jarvis, su asistente personal, " + addressAs() + ". Solo para su vida cotidiana, en este navegador, sin nube.";
+  }
+  return "Entendido, " + addressAs() + ". En esta versión sin conexión le ayudo con recordatorios, notas y pendientes, y con la hora y la fecha. Pruebe: «Recuérdame comprar leche mañana a las 9» o «Mis pendientes».";
+}
+
+/* ---------- render ---------- */
+/* Estado visible: el reactor y el texto muestran qué hace Jarvis. */
+let serverUp = null;
+function setState(st) {
+  $("app").dataset.state = st;
+  const el = $("status");
+  const label = { thinking: "Pensando", speaking: "Hablando", listening: "Escuchando" }[st]
+    || (serverUp === null ? "Conectando" : serverUp ? "En línea" : "Modo local, sin servidor");
+  if (el.textContent !== label) el.textContent = label;
+  el.classList.toggle("local", st === "idle" && serverUp === false);
+}
+/* Revisa el servidor al abrir. /api/health no gasta cuota de Gemini. */
+async function checkServer() {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), SERVER_TIMEOUT_MS);
+  try {
+    const r = await fetch(SERVER_URL + "/api/health", { signal: ctrl.signal });
+    serverUp = r.ok;
+  } catch (e) { serverUp = false; }
+  clearTimeout(timer);
+  if ($("app").dataset.state === "idle") setState("idle");
+}
+/* Fuentes: quita la redirección de DuckDuckGo y solo acepta http(s). */
+function cleanUrl(u) {
+  try {
+    const x = new URL(String(u || ""), "https://duckduckgo.com");
+    const real = /(^|\.)duckduckgo\.com$/.test(x.hostname) && x.searchParams.get("uddg");
+    const out = real ? new URL(real) : x;
+    return /^https?:$/.test(out.protocol) ? out.href : "";
+  } catch (e) { return ""; }
+}
+/* Texto seguro con negritas y viñetas sencillas de la IA. */
+function fmtText(t) {
+  return esc(t).replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>").replace(/^[ \t]*[*-][ \t]+/gm, "• ");
+}
+function msgNode(o) {
+  const isUser = o.who === "user";
+  const d = document.createElement("div");
+  d.className = "msg " + (isUser ? "user" : "jarvis");
+  let srcHtml = "";
+  if (Array.isArray(o.sources)) {
+    const links = o.sources.map((s) => ({ u: cleanUrl(s.url), t: s.title })).filter((s) => s.u)
+      .map((s) => '<a href="' + esc(s.u) + '" target="_blank" rel="noopener">' + esc(s.t || s.u) + "</a>");
+    if (links.length) srcHtml = '<div class="srcs"><span>Fuentes:</span>' + links.join("") + "</div>";
+  }
+  d.innerHTML = '<div class="bubble">' + (isUser ? "" : '<span class="who">JARVIS</span>') + (isUser ? esc(o.text) : fmtText(o.text)) + srcHtml + "</div>";
+  return d;
+}
+/* Muestra el último mensaje; si es muy largo, desde su principio. */
+function scrollToMsg(node) {
+  const c = $("content");
+  if (activeTab !== "chat" || !node) return;
+  const top = node.getBoundingClientRect().top - c.getBoundingClientRect().top + c.scrollTop - 12;
+  const end = $("chatLog").getBoundingClientRect().bottom - c.getBoundingClientRect().top + c.scrollTop - c.clientHeight;
+  c.scrollTop = Math.max(0, Math.min(top, end));
+}
+function updateCompact() {
+  $("app").classList.toggle("compact", activeTab !== "chat" || chat.some((o) => o.who === "user"));
+}
+function renderChat() {
+  const log = $("chatLog");
+  const frag = document.createDocumentFragment();
+  chat.forEach((o) => frag.appendChild(msgNode(o)));
+  log.replaceChildren(frag);
+  updateCompact();
+  scrollToMsg(log.lastElementChild);
+}
+/* Agrega solo el mensaje nuevo, sin volver a dibujar toda la conversación.
+   ai = true marca lo que ya pasó por la IA: solo eso se usa como memoria. */
+function addChatLine(who, text, sources, ai) {
+  const o = { who, text, sources: Array.isArray(sources) ? sources : undefined, ai: ai ? true : undefined };
+  const log = $("chatLog");
+  chat.push(o);
+  while (chat.length > 50) { chat.shift(); if (log.firstElementChild) log.firstElementChild.remove(); }
+  saveChat();
+  const node = msgNode(o);
+  node.classList.add("new");
+  log.appendChild(node);
+  updateCompact();
+  scrollToMsg(node);
+  return o;
+}
+/* Memoria: últimos mensajes con la IA de ESTE perfil. Los recordatorios,
+   notas y pendientes nunca se mandan: esas respuestas son locales. */
+function chatHistory() {
+  return chat.filter((o) => o.ai).slice(-MEMORY_MESSAGES)
+    .map((o) => ({ role: o.who === "user" ? "user" : "model", text: String(o.text).slice(0, 1000) }));
+}
+function refreshItems() {
+  const list = $("itemsList");
+  const shown = items.filter((o) => o.kind === activeItemsTab);
+  if (shown.length === 0) { list.innerHTML = '<p class="empty">Nada aquí todavía.</p>'; return; }
+  list.innerHTML = "";
+  shown.forEach((o) => {
+    const row = document.createElement("div");
+    row.className = "item-row" + (o.done ? " done" : "");
+    const txt = document.createElement("div");
+    txt.className = "txt";
+    txt.textContent = o.text;
+    if (o.due > 0) { const s = document.createElement("small"); s.textContent = fmtDateTime(o.due) + (o.done ? "  ✓ hecho" : ""); txt.appendChild(s); }
+    else if (o.done) { const s = document.createElement("small"); s.textContent = "✓ hecho"; txt.appendChild(s); }
+    row.appendChild(txt);
+    if (!o.done) {
+      const b = document.createElement("button");
+      b.className = "btn ghost small"; b.type = "button"; b.textContent = "Hecho";
+      b.addEventListener("click", () => { o.done = true; saveItems(); refreshItems(); refreshOverdue(); });
+      row.appendChild(b);
+    }
+    const del = document.createElement("button");
+    del.className = "btn ghost small"; del.type = "button"; del.textContent = "✕";
+    del.setAttribute("aria-label", "Borrar");
+    del.addEventListener("click", () => { items = items.filter((x) => x.id !== o.id); saveItems(); refreshItems(); refreshOverdue(); });
+    row.appendChild(del);
+    list.appendChild(row);
+  });
+}
+function refreshOverdue() {
+  const banner = $("banner");
+  const now = Date.now();
+  const overdue = items.filter((o) => o.kind === "reminder" && !o.done && o.due > 0 && o.due < now);
+  $("badge").hidden = overdue.length === 0;
+  $("badge").textContent = overdue.length;
+  $("badge").setAttribute("aria-label", overdue.length + " vencidos");
+  if (overdue.length === 0 || activeTab !== "items" || activeItemsTab !== "reminder") {
+    banner.classList.remove("show"); return;
+  }
+  banner.classList.add("show");
+  $("bannerTitle").textContent = "⚠ Recordatorios vencidos (" + overdue.length + ")";
+  const box = $("bannerList"); box.innerHTML = "";
+  overdue.forEach((o) => {
+    const row = document.createElement("div"); row.className = "row";
+    const s = document.createElement("span"); s.textContent = o.text + " — " + fmtDateTime(o.due);
+    const b = document.createElement("button"); b.type = "button"; b.textContent = "Marcar hecho";
+    b.addEventListener("click", () => { o.done = true; saveItems(); refreshItems(); refreshOverdue(); });
+    row.appendChild(s); row.appendChild(b); box.appendChild(row);
+  });
+}
+function refreshTabs() {
+  document.querySelectorAll(".tab").forEach((t) => {
+    t.classList.toggle("active", (t.dataset.tab === "chat" && activeTab === "chat") || (t.dataset.tab === activeItemsTab && activeTab === "items"));
+  });
+  $("pane-chat").classList.toggle("active", activeTab === "chat");
+  $("pane-items").classList.toggle("active", activeTab === "items");
+  $("voiceCard").hidden = $("chips").hidden = activeTab !== "chat";
+  updateCompact();
+  if (activeTab === "items") {
+    $("newItemText").placeholder = { reminder: "Ej. Pagar la luz mañana a las 9", note: "Escriba una nota", task: "Escriba un pendiente" }[activeItemsTab];
+    $("content").scrollTop = 0;
+    refreshItems();
+  } else scrollToMsg($("chatLog").lastElementChild);
+  refreshOverdue();
+}
+function updateProfileChip() {
+  $("profileLabel").textContent = "¿Quién habla? " + currentProfile.name;
+  $("profileDot").style.background = !currentProfile.color || currentProfile.color === "#FFB347" ? "#00D4FF" : currentProfile.color;
+}
+
+/* ---------- perfiles y PIN ---------- */
+function showModal(id) { $(id).classList.add("show"); }
+function hideModal(id) { $(id).classList.remove("show"); }
+function askPin(profile, onOk) {
+  pendingPinProfile = profile; pinOnOk = onOk;
+  $("pinTitle").textContent = "Perfil protegido: " + profile.name;
+  $("pinInput").value = ""; $("pinError").textContent = "";
+  showModal("modalPin");
+  setTimeout(() => $("pinInput").focus(), 50);
+}
+function switchToProfile(p) {
+  if (p.pin && p.pin.length > 0 && !unlocked.has(p.id)) {
+    askPin(p, () => doSwitch(p));
+  } else doSwitch(p);
+}
+function doSwitch(p) {
+  stopVoice(); removeThinking(); setState("idle");
+  currentProfile = p; saveProfiles(); loadItems(); loadChat();
+  updateProfileChip(); renderChat(); refreshTabs();
+  if (chat.length === 0) addChatLine("jarvis", greeting() + ", " + addressAs() + ". Soy Jarvis, a su servicio.");
+  else addChatLine("jarvis", "Ahora habla con el perfil de " + p.name + ", " + addressAs() + ".");
+}
+function checkPinGate() {
+  if (currentProfile && currentProfile.pin && currentProfile.pin.length > 0 && !unlocked.has(profileId())) {
+    askPin(currentProfile, () => { refreshTabs(); });
+  }
+}
+
+/* ---------- voz: nube primero, aparato como respaldo ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recog = null, listening = false;
+let serverAudio = null;
+function speak(text) {
+  if (!speakOn || !text || !("speechSynthesis" in window)) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "es-MX"; u.rate = ttsRate; u.pitch = 0.95;
+    const voices = speechSynthesis.getVoices();
+    const v = voices.find((x) => x.lang && x.lang.toLowerCase().indexOf("es-mx") === 0)
+      || voices.find((x) => x.lang && x.lang.toLowerCase().indexOf("es") === 0);
+    if (v) u.voice = v;
+    u.onstart = () => setState("speaking");
+    u.onend = u.onerror = () => { if ($("app").dataset.state === "speaking") setState("idle"); };
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+/* Voz de nube (Charon, es-MX) desde el servidor. Devuelve true si sonó.
+   Por trozos: pedir la voz de TODA la respuesta de una vez es lo que
+   la hace tardar tanto (Gemini TTS genera el audio completo y la página
+   espera a descargarlo entero antes de sonar). Por eso aquí se lee por
+   frases: se pide solo la primera frase, suena en cuanto llega, y
+   mientras suena ya se va pidiendo la siguiente. Así la voz arranca
+   en 1-2 segundos aunque la respuesta sea larga. */
+let speakToken = 0;
+function stopVoice() {
+  speakToken++;
+  try { if (serverAudio) { serverAudio.pause(); serverAudio = null; } } catch (e) {}
+  try { speechSynthesis.cancel(); } catch (e) {}
+  if ($("app").dataset.state === "speaking") setState("idle");
+}
+function voiceSummary() {
+  $("voiceSummary").textContent = "Voz mexicana formal: " + (speakOn ? "sí, " + ttsRate.toFixed(2) + "x" : "no");
+}
+function cleanForSpeech(text) {
+  // La voz no debe leer las fuentes ni las URLs: alargan el audio y
+  // suenan mal. Se quita todo desde "Fuentes:" y cualquier enlace.
+  return (text || "")
+    .replace(/\n*Fuentes?:[\s\S]*$/i, "")
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/\[[0-9]+\]/g, " ")
+    .replace(/[*_#`]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+function splitSpeechChunks(text) {
+  const clean = cleanForSpeech(text);
+  if (!clean) return [];
+  const parts = clean.match(/[^.!?]+[.!?]+["”)]?\s*|[^.!?]+$/g) || [clean];
+  const chunks = [];
+  let cur = "";
+  for (const p of parts) {
+    const s = p.trim();
+    if (!s) continue;
+    if ((cur + " " + s).trim().length > 220 && cur) { chunks.push(cur.trim()); cur = s; }
+    else cur = (cur + " " + s).trim();
+  }
+  if (cur) chunks.push(cur.trim());
+  return chunks;
+}
+async function fetchServerAudio(text) {
+  // Límite de tiempo por frase: antes era uno solo para toda la lectura y
+  // a los 20 segundos Charon se cortaba y seguía la voz del aparato.
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), SERVER_TIMEOUT_MS);
+  try {
+    const r = await fetch(SERVER_URL + "/api/tts", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: text.slice(0, 500) }), signal: ctrl.signal,
+    });
+    if (!r.ok) return null;
+    const blob = await r.blob();
+    if (!blob || blob.size === 0) return null;
+    return URL.createObjectURL(blob);
+  } finally { clearTimeout(timer); }
+}
+function playAudioUrl(url) {
+  return new Promise((resolve) => {
+    try { if (serverAudio) { serverAudio.pause(); serverAudio = null; } } catch (e) {}
+    serverAudio = new Audio(url);
+    serverAudio.playbackRate = ttsRate;
+    serverAudio.onended = () => resolve(true);
+    serverAudio.onerror = () => resolve(false);
+    serverAudio.play().catch(() => resolve(false));
+  });
+}
+/* Lee una respuesta en voz alta: nube primero (por frases, para que
+   arranque rápido), voz del aparato si la nube falla. */
+async function speakReply(text) {
+  if (!speakOn || !text) return;
+  stopVoice();
+  const token = speakToken;
+  const chunks = splitSpeechChunks(text);
+  if (!chunks.length) return;
+  try { speechSynthesis.cancel(); } catch (e) {}
+  try {
+    // Primera frase: pedirla y sonarla en cuanto llegue.
+    let nextUrlPromise = fetchServerAudio(chunks[0]).catch(() => null);
+    for (let i = 0; i < chunks.length; i++) {
+      if (token !== speakToken) return; // llegó otra respuesta, cancelar
+      const url = await nextUrlPromise;
+      if (token !== speakToken) { if (url) URL.revokeObjectURL(url); return; }
+      if (!url) { // la nube falló: leer el resto con la voz del aparato
+        speak(chunks.slice(i).join(" "));
+        return;
+      }
+      // Mientras suena esta frase, ir pidiendo la siguiente.
+      if (i + 1 < chunks.length) {
+        nextUrlPromise = fetchServerAudio(chunks[i + 1]).catch(() => null);
+      }
+      setState("speaking");
+      await playAudioUrl(url);
+      URL.revokeObjectURL(url);
+      if (token !== speakToken) return;
+    }
+  } catch (e) {
+    if (token === speakToken) speak(cleanForSpeech(text));
+  } finally {
+    if (token === speakToken && $("app").dataset.state === "speaking" && !("speechSynthesis" in window && speechSynthesis.speaking)) setState("idle");
+  }
+}
+/* ---------- chat con el servidor, con respaldo local ---------- */
+async function serverChat(text, history) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), SERVER_TIMEOUT_MS);
+  try {
+    const r = await fetch(SERVER_URL + "/api/chat", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, profileName: currentProfile ? currentProfile.name : "Luis", addressAs: addressAs(), history }),
+      signal: ctrl.signal,
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const data = await r.json();
+    if (!data || !data.reply) throw new Error("sin respuesta");
+    return { reply: data.reply, sources: Array.isArray(data.sources) ? data.sources : [] };
+  } finally { clearTimeout(timer); }
+}
+/* Comandos que son datos locales (recordatorios, notas, pendientes, hora,
+   fecha, perfil, temas de trabajo): siempre se resuelven en el aparato,
+   porque el servidor no conoce esos datos ni debe guardarlos. Todo lo
+   demás (preguntas, actualidad, clima, noticias, conversación) va primero
+   al servidor de IA y, si no está disponible, cae al local. */
+function isLocalCommand(text) {
+  const low = norm(text);
+  return /^(recuerdame|recordar|recuerda|anota|anotar|nota|apunta|apuntar|nueva tarea|nuevo pendiente|agrega pendiente|agregar pendiente|agrega una tarea)\b/.test(low)
+    || low.indexOf("pendiente") >= 0 || low.indexOf("recordatorio") >= 0 || low.indexOf("nota") >= 0
+    || low.indexOf("que hora") >= 0 || low.indexOf("hora es") >= 0 || low === "hora"
+    || low.indexOf("que dia") >= 0 || low.indexOf("que fecha") >= 0 || low === "fecha" || low === "dia"
+    || low.indexOf("quien habla") >= 0 || low.indexOf("quien eres") >= 0 || low.indexOf("cambiar de perfil") >= 0
+    || low.indexOf("gmvykon") >= 0 || low.indexOf("sany") >= 0 || low.indexOf("almac") >= 0 || low.indexOf("refacci") >= 0 || low.indexOf("trabajo") >= 0;
+}
+/* Indicador de "pensando" inmediato, para que no parezca que no responde. */
+function showThinking() {
+  removeThinking();
+  const log = $("chatLog");
+  const d = document.createElement("div");
+  d.className = "msg jarvis thinking"; d.id = "thinkingMsg";
+  d.innerHTML = '<div class="bubble"><span class="who">JARVIS</span><span class="dots" role="img" aria-label="Jarvis está pensando"><i></i><i></i><i></i></span></div>';
+  log.appendChild(d);
+  setState("thinking");
+  scrollToMsg(d);
+}
+function removeThinking() { const e = $("thinkingMsg"); if (e) e.remove(); }
+async function handleUserText(text) {
+  stopVoice();
+  const history = chatHistory();
+  const asked = addChatLine("user", text);
+  if (isLocalCommand(text)) {
+    const reply = respond(text);
+    addChatLine("jarvis", reply);
+    speak(reply);
+    return;
+  }
+  const who = profileId();
+  showThinking();
+  let data = null;
+  try { data = await serverChat(text, history); } catch (e) {}
+  removeThinking();
+  serverUp = Boolean(data);
+  setState("idle");
+  // Si cambió de perfil mientras esperaba, la respuesta no se mezcla con otra persona.
+  if (who !== profileId()) return;
+  if (data) {
+    asked.ai = true;
+    addChatLine("jarvis", data.reply, data.sources, true);
+    // El texto se muestra YA, sin esperar al audio: la voz se pide en
+    // segundo plano y suena cuando esté lista.
+    speakReply(data.reply).catch(() => {});
+  } else {
+    const reply = respond(text);
+    addChatLine("jarvis", reply + "\n\n(Servidor no disponible, respondo en local)");
+    speak(reply);
+  }
+}
+function toggleListening() {
+  if (!SR) { alert("Este navegador no tiene reconocimiento de voz. Puede escribirle a Jarvis."); return; }
+  if (!recog) {
+    recog = new SR();
+    recog.lang = "es-MX"; recog.interimResults = true; recog.maxAlternatives = 1;
+    recog.onresult = (ev) => {
+      let finalText = "";
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        if (ev.results[i].isFinal) finalText += ev.results[i][0].transcript;
+      }
+      if (finalText) handleUserText(finalText.trim());
+    };
+    recog.onend = () => { listening = false; $("btnMic").classList.remove("mic-on"); if ($("app").dataset.state === "listening") setState("idle"); };
+    recog.onerror = () => { listening = false; $("btnMic").classList.remove("mic-on"); if ($("app").dataset.state === "listening") setState("idle"); };
+  }
+  if (listening) { try { recog.stop(); } catch (e) {} return; }
+  try {
+    stopVoice();
+    recog.start(); listening = true;
+    setState("listening"); $("btnMic").classList.add("mic-on");
+  } catch (e) { alert("No se pudo iniciar el micrófono."); }
+}
+
+/* ---------- inicio ---------- */
+function init() {
+  ensureDefaultProfile();
+  loadItems(); loadChat();
+  $("btnVoiceToggle").textContent = speakOn ? "Voz: sí" : "Voz: no";
+  $("rateLabel").textContent = "Velocidad: " + ttsRate.toFixed(2) + "x";
+  $("rateRange").value = Math.round(ttsRate * 100);
+  voiceSummary();
+  if (!SR) $("voiceSupport").textContent = "Este navegador no tiene reconocimiento de voz por micrófono; la escritura y la voz de Jarvis sí funcionan.";
+  if (!("speechSynthesis" in window)) $("voiceSupport").textContent = "Este navegador no tiene voz de lectura; el chat por texto sí funciona.";
+
+  document.querySelectorAll(".tab").forEach((t) => {
+    t.addEventListener("click", () => {
+      if (t.dataset.tab === "chat") activeTab = "chat";
+      else { activeTab = "items"; activeItemsTab = t.dataset.tab; }
+      refreshTabs();
+    });
+  });
+  $("btnSend").addEventListener("click", () => {
+    const t = $("inputText").value.trim();
+    if (!t) return;
+    $("inputText").value = "";
+    handleUserText(t);
+  });
+  $("inputText").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnSend").click(); });
+  document.querySelectorAll(".chip").forEach((b) => {
+    b.addEventListener("click", () => handleUserText(b.dataset.q));
+  });
+  $("btnMic").addEventListener("click", toggleListening);
+  $("btnTestVoice").addEventListener("click", () => { speakReply(greeting() + ", " + addressAs() + ". Soy Jarvis, a su servicio."); });
+  $("btnVoiceToggle").addEventListener("click", () => {
+    speakOn = !speakOn; store("speak_on", speakOn);
+    $("btnVoiceToggle").textContent = speakOn ? "Voz: sí" : "Voz: no";
+    if (!speakOn) stopVoice();
+    voiceSummary();
+  });
+  $("rateRange").addEventListener("input", (e) => {
+    ttsRate = Number(e.target.value) / 100;
+    $("rateLabel").textContent = "Velocidad: " + ttsRate.toFixed(2) + "x";
+    if (serverAudio) serverAudio.playbackRate = ttsRate;
+    voiceSummary();
+    store("tts_rate", ttsRate);
+  });
+  $("btnAddItem").addEventListener("click", () => {
+    const t = $("newItemText").value.trim();
+    if (!t) return;
+    const due = activeItemsTab === "reminder" ? parseReminderDue(t) : 0;
+    addItem(activeItemsTab, t, due);
+    $("newItemText").value = "";
+    refreshItems(); refreshOverdue();
+  });
+  $("newItemText").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnAddItem").click(); });
+
+  $("btnSwitch").addEventListener("click", () => {
+    const list = $("pickerList"); list.innerHTML = "";
+    profiles.forEach((p) => {
+      const b = document.createElement("button");
+      b.className = "list-btn"; b.type = "button";
+      b.textContent = p.name + (p.pin ? "  🔒" : "");
+      b.addEventListener("click", () => { hideModal("modalPicker"); switchToProfile(p); });
+      list.appendChild(b);
+    });
+    showModal("modalPicker");
+  });
+  $("btnPickerCancel").addEventListener("click", () => hideModal("modalPicker"));
+
+  const sw = $("addSwatches"); addColor = COLORS[profiles.length % COLORS.length];
+  COLORS.forEach((c) => {
+    const d = document.createElement("div");
+    d.className = "swatch" + (c === addColor ? " sel" : "");
+    d.style.background = c;
+    d.addEventListener("click", () => {
+      addColor = c;
+      sw.querySelectorAll(".swatch").forEach((x) => x.classList.remove("sel"));
+      d.classList.add("sel");
+    });
+    sw.appendChild(d);
+  });
+  $("btnAddPerson").addEventListener("click", () => {
+    $("addName").value = ""; $("addAddress").value = ""; $("addPin").value = ""; $("addError").textContent = "";
+    showModal("modalAdd");
+  });
+  $("btnAddCancel").addEventListener("click", () => hideModal("modalAdd"));
+  $("btnAddSave").addEventListener("click", () => {
+    const name = $("addName").value.trim();
+    if (!name) { $("addError").textContent = "Falta el nombre."; return; }
+    const addr = $("addAddress").value.trim() || name;
+    const pin = $("addPin").value.trim();
+    if (pin.length > 0 && pin.length !== 4) { $("addError").textContent = "El PIN debe ser de 4 dígitos o vacío."; return; }
+    const p = { id: "p" + Date.now(), name, addressAs: addr, color: addColor, pin };
+    profiles.push(p); saveProfiles();
+    hideModal("modalAdd");
+    switchToProfile(p);
+  });
+
+  $("btnPinUnlock").addEventListener("click", () => {
+    if (!pendingPinProfile) return;
+    if ($("pinInput").value === pendingPinProfile.pin) {
+      unlocked.add(pendingPinProfile.id);
+      hideModal("modalPin");
+      const cb = pinOnOk; pinOnOk = null;
+      if (cb) cb();
+    } else {
+      $("pinError").textContent = "PIN incorrecto.";
+    }
+  });
+  $("pinInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnPinUnlock").click(); });
+  $("btnPinChange").addEventListener("click", () => { hideModal("modalPin"); $("btnSwitch").click(); });
+
+  updateProfileChip();
+  renderChat();
+  refreshTabs();
+  if (chat.length === 0) addChatLine("jarvis", greeting() + ", " + addressAs() + ". Soy Jarvis, a su servicio. ¿En qué puedo ayudarle hoy?");
+  checkPinGate();
+  checkServer();
+  setInterval(refreshOverdue, 30000);
+  if ("speechSynthesis" in window) speechSynthesis.getVoices();
+}
+document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>
